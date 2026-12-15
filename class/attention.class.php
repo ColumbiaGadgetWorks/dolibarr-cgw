@@ -38,6 +38,7 @@ class OnboardingAttention
 		'DEPROVISION_LAST_ADMIN' => 'The last administrator should be disabled',
 		'SECURITY_ISSUES' => 'The monthly security checks cannot be read from GitHub',
 		'VENMO_EMAIL' => 'Venmo payment emails are not reaching Dolibarr',
+		'CRON_SERVERS' => 'The server updates job is failing',
 	);
 
 	/**
@@ -174,6 +175,9 @@ class OnboardingAttention
 			$late = $sec->lateIssues();
 			$add('secissues', 'Security checks open', 'The monthly security scan found something; the security owner is emailed every week until its GitHub issue is closed.'.($late ? ' '.$late.' past the '.OnboardingSecurity::PATCH_DAYS.' days the policy allows.' : ''), $repo !== '' ? count($sec->openIssues()) : 0, 'https://github.com/'.$repo.'/issues?q=is%3Aopen+label%3Asecurity', $late > 0);
 			$add('security', 'Logins to be disabled', 'People whose membership or officer role ended: their Dolibarr login goes a few days after a warning unless it is put right.', $going, $base.'security.php');
+			dol_include_once('/onboarding/class/server.class.php');
+			list($srv, $srvUrgent) = (new OnboardingServers($this->db))->attention();
+			$add('servers', 'Servers needing updates', 'A server reports waiting updates or a restart, or has stopped reporting. The people chosen on the Servers page are told every week.', $srv, $base.'servers.php', $srvUrgent);
 		}
 
 		if ($user->hasRight('onboarding', 'filing', 'read')) {

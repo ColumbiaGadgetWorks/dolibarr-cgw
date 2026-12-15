@@ -27,6 +27,7 @@
  *   php tick.php access tables | fields | save JSON [ID] | services | delete ID | grant MEMBER SERVICE | revoke MEMBER SERVICE pause|remove [REASON] | grants MEMBER | log [MEMBER] | fake
  *                       | check MEMBER SERVICE | prov TYPE GROUP grant|revoke|check|members [MEMBER] | authentiktest
  *                       | keys | keysaved NAME [DAYS] | keyrotate NAME DATE | remind [DAYS]
+ *   php tick.php servers save JSON [ID] | key ID | show REF | run HOURS [force] | group STAMP
  */
 
 if (php_sapi_name() !== 'cli') {
@@ -1192,6 +1193,37 @@ if ($job == 'daily') {
 		}
 		echo json_encode(array('state' => OnboardingKeys::state(), 'rows' => OnboardingKeys::rows()))."
 ";
+	}
+} elseif ($job == 'servers') {
+	// Server update reports: servers save JSON [ID] | key ID | show REF | run HOURS [force] | group STAMP
+	dol_include_once('/onboarding/class/server.class.php');
+	require_once DOL_DOCUMENT_ROOT.'/user/class/usergroup.class.php';
+	$sv = new OnboardingServers($db, $svc);
+	$what = isset($argv[2]) ? $argv[2] : '';
+	if ($what == 'save') {
+		echo json_encode($sv->save(json_decode($argv[3], true), $user, isset($argv[4]) ? (int) $argv[4] : 0))."\n";
+	} elseif ($what == 'key') {
+		echo $sv->newKey((int) $argv[3], $user)."\n";
+	} elseif ($what == 'show') {
+		$s = $sv->byRef($argv[3]);
+		echo json_encode($s ? array('id' => (int) $s->rowid, 'state' => $s->state, 'flags' => $s->flags, 'data' => $s->data, 'reported' => $s->reported) : null)."\n";
+	} elseif ($what == 'run') {
+		OnboardingService::$now = dol_now() + ((int) (isset($argv[3]) ? $argv[3] : 0)) * 3600;
+		echo $sv->run(isset($argv[4]) && $argv[4] == 'force')."\n";
+	} elseif ($what == 'group') {
+		$stamp = preg_replace('/\D/', '', $argv[3]);
+		$u = new User($db);
+		$u->login = 'srvadmin'.$stamp;
+		$u->firstname = 'Sam';
+		$u->lastname = 'Servers'.$stamp;
+		$u->email = 'srvadmin-'.$stamp.'@example.test';
+		$uid = $u->create($user);
+		$g = new UserGroup($db);
+		$g->name = 'Server admins '.$stamp;
+		$gid = $g->create($user);
+		$u->fetch($uid);
+		$u->SetInGroup($gid, $conf->entity);
+		echo json_encode(array('group' => $gid, 'user' => $uid, 'email' => $u->email))."\n";
 	}
 } else {
 	fwrite(STDERR, "Usage: php tick.php daily [days] | sync | dump EMAIL | connect [URL] | import [go] < sheet | emails [go] < list | contact EMAIL | unsubscribe EMAIL | training ...\n");

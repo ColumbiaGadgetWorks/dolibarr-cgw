@@ -27,7 +27,7 @@ class modOnboarding extends DolibarrModules
 		$this->descriptionlong = $this->description;
 		$this->editor_name = 'Columbia Gadget Works';
 		$this->editor_url = 'https://columbiagadgetworks.org';
-		$this->version = '0.40.3';
+		$this->version = '0.41.0';
 		$this->const_name = 'MAIN_MODULE_'.strtoupper($this->name);
 		$this->picto = 'members';
 		// mail: email approval may hold any email Dolibarr sends (class/actions_onboarding.class.php).
@@ -130,6 +130,20 @@ class modOnboarding extends DolibarrModules
 				'status' => 1,
 				'test' => 'isModEnabled("onboarding")',
 				'priority' => 53,
+			),
+			4 => array(
+				'label' => 'Onboarding: server updates',
+				'jobtype' => 'method',
+				'class' => '/onboarding/class/onboardingcron.class.php',
+				'objectname' => 'OnboardingCron',
+				'method' => 'servers',
+				'parameters' => '',
+				'comment' => 'Tells the people chosen on the Servers page when a server stops sending its daily update report, and sends the weekly summary of waiting server updates on its day.',
+				'frequency' => 1,
+				'unitfrequency' => 3600,
+				'status' => 1,
+				'test' => 'isModEnabled("onboarding")',
+				'priority' => 54,
 			),
 		);
 
@@ -462,6 +476,20 @@ class modOnboarding extends DolibarrModules
 			'mainmenu' => 'members',
 			'leftmenu' => 'onboarding_mailgate',
 			'url' => '/onboarding/mailgate.php',
+			'langs' => 'onboarding@onboarding',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("onboarding")',
+			'perms' => '$user->admin',
+			'target' => '',
+			'user' => 0,
+		);
+		$this->menu[$r++] = array(
+			'fk_menu' => 'fk_mainmenu=members,fk_leftmenu=onboarding',
+			'type' => 'left',
+			'titre' => 'Servers',
+			'mainmenu' => 'members',
+			'leftmenu' => 'onboarding_servers',
+			'url' => '/onboarding/servers.php',
 			'langs' => 'onboarding@onboarding',
 			'position' => 1000 + $r,
 			'enabled' => 'isModEnabled("onboarding")',
