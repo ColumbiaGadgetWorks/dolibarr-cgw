@@ -179,6 +179,8 @@ $sections = array(
 		'ONBOARDING_MAIL_REMINDER_PAYPAL_BODY' => array('Reminder text for PayPal members', 'area', 'Sent instead of the text above to members who pay by PayPal. Placeholders: {firstname} {lastname} {org} {payment_url} {days_left} {paid_until}'),
 		'ONBOARDING_MAIL_LAPSED_SUBJECT' => array('Membership ended subject', 'text', ''),
 		'ONBOARDING_MAIL_LAPSED_BODY' => array('Membership ended text', 'area', 'Placeholders: {firstname} {lastname} {org} {payment_url}'),
+		'ONBOARDING_MAIL_CANCELLED_SUBJECT' => array('Membership cancelled subject', 'text', 'Sent instead of Membership ended when a dues refund is marked "Cancelled membership".'),
+		'ONBOARDING_MAIL_CANCELLED_BODY' => array('Membership cancelled text', 'area', 'Placeholders: {firstname} {lastname} {org} {payment_url}'),
 		'ONBOARDING_MAIL_WELCOME_SUBJECT' => array('Welcome subject', 'text', ''),
 		'ONBOARDING_MAIL_WELCOME_BODY' => array('Welcome text', 'area', 'Sent after the first dues payment.'),
 		'ONBOARDING_MAIL_RESUME_SUBJECT' => array('Signup link subject', 'text', ''),
@@ -419,6 +421,26 @@ if ($action == 'alertdone') {
 	header('Location: '.$_SERVER['PHP_SELF'].'#open-problems');
 	exit;
 }
+// A member's dues refunded: a missed payment (the missed dues steps run) or a
+// cancelled membership (it ends now). Mark as handled changes nothing.
+if ($action == 'refundmissed' || $action == 'refundcancelled') {
+	dol_include_once('/onboarding/class/attention.class.php');
+	$name = GETPOST('alert', 'aZ09');
+	$said = '';
+	foreach (OnboardingAttention::openAlerts($db) as $a) {
+		if ($a['name'] !== $name || $a['kind'] !== 'GB_REFUND') {
+			continue;
+		}
+		$r = $svc->dues()->refundFor($a['detail']);
+		if ($r && !($action == 'refundmissed' && $r['partial'])) {
+			$said = $action == 'refundmissed' ? $svc->dues()->refundMissed($r) : $svc->dues()->refundCancelled($r);
+			dolibarr_del_const($db, $a['name'], $a['entity']);
+		}
+	}
+	setEventMessages($said !== '' ? $said : 'That refund was already decided, or is not one member\'s dues.', null, $said !== '' ? 'mesgs' : 'warnings');
+	header('Location: '.$_SERVER['PHP_SELF'].'#open-problems');
+	exit;
+}
 
 llxHeader('', 'Member onboarding setup');
 $linkback = '<a href="'.DOL_URL_ROOT.'/admin/modules.php?restore_lastsearch_values=1">'.$langs->trans('BackToModuleList').'</a>';
@@ -434,9 +456,26 @@ if (!$open) {
 } else {
 	print '<tr class="oddeven"><td colspan="3"><span class="opacitymedium">Each was emailed to the alerts address. Most clear themselves once fixed; mark one handled when it cannot (a refund waiting on a decision) or you have dealt with it.</span></td></tr>';
 	foreach ($open as $a) {
-		print '<tr class="oddeven"><td>'.dol_escape_htmltag($a['label']).($a['detail'] !== '' ? ' <span class="opacitymedium">('.dol_escape_htmltag($a['detail']).')</span>' : '').'</td>';
+		$link = $_SERVER['PHP_SELF'].'?alert='.urlencode($a['name']).'&token='.newToken().'&action=';
+		$r = $a['kind'] === 'GB_REFUND' ? $svc->dues()->refundFor($a['detail']) : null;
+		$what = dol_escape_htmltag($a['label']);
+		$buttons = '';
+		if ($r) {
+			// A member's dues: who, and the two ways it can go.
+			$what .= ': <a href="'.DOL_URL_ROOT.'/adherents/card.php?rowid='.((int) $r['app']->fk_adherent).'">'.dol_escape_htmltag($r['app']->firstname.' '.$r['app']->lastname).'</a>'.($r['partial'] ? ' (partial refund)' : '');
+			$what .= '<br><span class="opacitymedium">';
+			if (!$r['partial']) {
+				$what .= '<strong>Missed payment</strong>: the refunded period no longer counts; reminders go out and the membership ends after the grace period unless they pay (time paid before runs out first). ';
+				$buttons .= '<a class="butAction" href="'.$link.'refundmissed">Missed payment</a> ';
+			}
+			$what .= '<strong>Cancelled membership</strong>: they asked to leave; it ends now, they are emailed and the badge is listed to turn off. <strong>Mark as handled</strong>: nothing changes (a double charge, a goodwill refund).</span>';
+			$buttons .= '<a class="butActionDelete" href="'.$link.'refundcancelled" onclick="return confirm(\'End this membership now and email them that it is cancelled?\')">Cancelled membership</a> ';
+		} elseif ($a['detail'] !== '') {
+			$what .= ' <span class="opacitymedium">('.dol_escape_htmltag($a['detail']).')</span>';
+		}
+		print '<tr class="oddeven"><td>'.$what.'</td>';
 		print '<td class="nowraponall">Last emailed '.dol_print_date($a['when'], 'dayhour').'</td>';
-		print '<td class="right"><a class="butAction" href="'.$_SERVER['PHP_SELF'].'?action=alertdone&alert='.urlencode($a['name']).'&token='.newToken().'">Mark as handled</a></td></tr>';
+		print '<td class="right nowraponall">'.$buttons.'<a class="butAction" href="'.$link.'alertdone">Mark as handled</a></td></tr>';
 	}
 }
 print '</table><br>';

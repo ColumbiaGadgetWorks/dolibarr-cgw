@@ -241,13 +241,105 @@ class OnboardingDues
 	}
 
 	/**
+	 * The member a Givebutter dues refund alert is about.
+	 *
+	 * @param string $detail The alert's transaction part: upper case, _ for any other character
+	 * @return array{txid:string,app:object,partial:bool}|null Null when it is not one member's dues
+	 */
+	public function refundFor($detail)
+	{
+		global $conf;
+		if (!preg_match('/^[A-Z0-9_]+$/', $detail)) {
+			return null;
+		}
+		$p = $this->db->prefix();
+		// _ matches the one character it stood for.
+		$res = $this->db->query("SELECT b.gb_transaction_id, b.note, y.fk_applicant FROM ".$p."onboarding_gb_bank AS b INNER JOIN ".$p."onboarding_payment AS y ON y.gb_transaction_id = b.gb_transaction_id AND y.entity = b.entity WHERE b.entity = ".((int) $conf->entity)." AND b.kind = 'dues' AND y.fk_applicant > 0 AND UPPER(b.gb_transaction_id) LIKE '".$this->db->escape($detail)."'");
+		$o = $res ? $this->db->fetch_object($res) : null;
+		if (!$o || $this->db->fetch_object($res)) {
+			return null;
+		}
+		$app = $this->svc->fetch((int) $o->fk_applicant);
+		if (!$app || (int) $app->fk_adherent <= 0) {
+			return null;
+		}
+		return array('txid' => (string) $o->gb_transaction_id, 'app' => $app, 'partial' => $o->note === 'partial refund: told a person');
+	}
+
+	/**
+	 * A refunded dues payment was a missed payment: the period it paid for no
+	 * longer counts (its bank entry and the refund's stay), and the missed dues
+	 * steps run as for a failed payment: reminders, then the membership ends
+	 * after the grace period. Time paid before it still runs out first.
+	 *
+	 * @param array{txid:string,app:object,partial:bool} $r From refundFor()
+	 * @return string What happened
+	 */
+	public function refundMissed($r)
+	{
+		global $conf;
+		require_once DOL_DOCUMENT_ROOT.'/adherents/class/adherent.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/adherents/class/subscription.class.php';
+		$p = $this->db->prefix();
+		$app = $r['app'];
+		$this->db->query("UPDATE ".$p."onboarding_payment SET status = 'refunded' WHERE gb_transaction_id = '".$this->db->escape($r['txid'])."' AND entity = ".((int) $conf->entity));
+		$res = $this->db->query("SELECT rowid FROM ".$p."subscription WHERE fk_adherent = ".((int) $app->fk_adherent)." AND note = '".$this->db->escape('Givebutter '.$r['txid'])."'");
+		$ids = array();
+		while ($res && ($o = $this->db->fetch_object($res))) {
+			$ids[] = (int) $o->rowid;
+		}
+		foreach ($ids as $id) {
+			// Unlinked first: deleting a subscription deletes its bank entry too.
+			$this->db->query("UPDATE ".$p."subscription SET fk_bank = NULL WHERE rowid = ".$id);
+			$sub = new Subscription($this->db);
+			if ($sub->fetch($id) > 0) {
+				$sub->delete($this->svc->actor());
+			}
+		}
+		$adh = new Adherent($this->db);
+		$adh->fetch((int) $app->fk_adherent);
+		$app = $this->svc->fetch($app->rowid);
+		$paid = $this->paidThrough($app, (int) $adh->datefin);
+		$now = OnboardingService::now();
+		$who = $app->firstname.' '.$app->lastname;
+		if ($app->payment_state == 'lapsed' || $app->payment_state == 'none') {
+			return 'The refunded period was taken off. '.$who.' was already non-paying, so nothing else changed.';
+		}
+		if ($paid >= $now) {
+			return 'The refunded period was taken off. '.$who.' has paid through '.dol_print_date($paid, 'day').'; if nothing is paid by then, the usual reminders start.';
+		}
+		$this->setProblem($app, 'past_due', $now);
+		return 'The refunded period was taken off and '.$who.'\'s dues are now a missed payment: reminders go out, and the membership ends if nothing is paid within the grace period.';
+	}
+
+	/**
+	 * A refunded dues payment because the member cancelled: the membership ends
+	 * now, with an email that says it was cancelled as they asked.
+	 *
+	 * @param array{txid:string,app:object,partial:bool} $r From refundFor()
+	 * @return string What happened
+	 */
+	public function refundCancelled($r)
+	{
+		require_once DOL_DOCUMENT_ROOT.'/adherents/class/adherent.class.php';
+		$app = $r['app'];
+		$adh = new Adherent($this->db);
+		if ($adh->fetch((int) $app->fk_adherent) <= 0) {
+			return 'Their member card was not found; nothing changed.';
+		}
+		$this->lapse($app, $adh, true);
+		return 'The membership of '.$app->firstname.' '.$app->lastname.' is cancelled and the badge is listed to turn off. If their Givebutter plan is still running, cancel it in Givebutter, or the next charge makes them a member again.';
+	}
+
+	/**
 	 * Mark a member non-paying.
 	 *
 	 * @param object $app Applicant row
 	 * @param Adherent $adh Member
+	 * @param bool $asked They cancelled: say so instead of "we did not receive your dues"
 	 * @return void
 	 */
-	public function lapse($app, $adh)
+	public function lapse($app, $adh, $asked = false)
 	{
 		$actor = $this->svc->actor();
 		if ($adh->statut == Adherent::STATUS_VALIDATED) {
@@ -260,7 +352,8 @@ class OnboardingDues
 			$badge = (string) $adh->array_options['options_credential_id'];
 		}
 		$access = !empty($adh->array_options['options_access_enabled']);
-		$this->svc->mail($app->email, $this->svc->template('ONBOARDING_MAIL_LAPSED_SUBJECT', $app), $this->svc->template('ONBOARDING_MAIL_LAPSED_BODY', $app));
-		$this->svc->mail(getDolGlobalString('ONBOARDING_STAFF_EMAIL'), 'Membership ended: '.$app->firstname.' '.$app->lastname, $app->firstname.' '.$app->lastname.' <'.$app->email.'> is now non-paying.'.($badge !== '' ? ' Badge '.$badge.($access ? ' still has access and should be turned off.' : ' is already marked as having no access.') : ' No badge is recorded for them.'));
+		$mail = $asked ? 'ONBOARDING_MAIL_CANCELLED_' : 'ONBOARDING_MAIL_LAPSED_';
+		$this->svc->mail($app->email, $this->svc->template($mail.'SUBJECT', $app), $this->svc->template($mail.'BODY', $app));
+		$this->svc->mail(getDolGlobalString('ONBOARDING_STAFF_EMAIL'), 'Membership ended: '.$app->firstname.' '.$app->lastname, $app->firstname.' '.$app->lastname.' <'.$app->email.'> is now non-paying'.($asked ? ': they cancelled their membership.' : '.').($badge !== '' ? ' Badge '.$badge.($access ? ' still has access and should be turned off.' : ' is already marked as having no access.') : ' No badge is recorded for them.'));
 	}
 }

@@ -68,7 +68,14 @@ out on the same accounting account (Givebutter keeps its fee, so the fee line st
 refunded member's dues or tab top-up is emailed to the alerts address, as the membership or
 the tab may need changing; a partial refund, whose amount Givebutter does not give, is
 emailed for a person to enter. Both stay under Open problems on the setup page until
-someone marks them handled.
+someone decides. A member's refunded dues offer two choices there, following the missed dues
+policy: **Missed payment** (the refunded period no longer counts, so the reminders and the
+grace period run as for a failed payment; time paid before still runs out first) and
+**Cancelled membership** (they asked to leave: the membership ends now, they get the
+"Membership cancelled" email instead of "Membership ended", and the badge is listed to turn
+off; cancel their Givebutter plan if it is still running). **Mark as handled** changes
+nothing, for a double charge or a goodwill refund. A partial refund offers only Cancelled
+membership and Mark as handled.
 
 ## Email updates
 

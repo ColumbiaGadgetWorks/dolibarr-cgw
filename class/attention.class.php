@@ -65,7 +65,7 @@ class OnboardingAttention
 	 * person marks it handled.
 	 *
 	 * @param DoliDB $db Database handler
-	 * @return array<int,array{name:string,entity:int,label:string,detail:string,when:int}>
+	 * @return array<int,array{name:string,entity:int,kind:string,label:string,detail:string,when:int}>
 	 */
 	public static function openAlerts($db)
 	{
@@ -78,16 +78,19 @@ class OnboardingAttention
 			}
 			$key = substr($obj->name, strlen('ONBOARDING_ALERT_'));
 			$label = '';
+			$kind = '';
 			$detail = '';
 			foreach (self::ALERTS as $k => $l) {
 				if (strpos($key, $k) === 0) {
 					$label = $l;
-					$detail = trim(substr($key, strlen($k)), '_');
+					$kind = $k;
+					$detail = preg_replace('/^_/', '', substr($key, strlen($k)));
 				}
 			}
 			$out[] = array(
 				'name' => $obj->name,
 				'entity' => (int) $obj->entity,
+				'kind' => $kind,
 				'label' => $label !== '' ? $label : ucfirst(strtolower(str_replace('_', ' ', $key))),
 				'detail' => $detail,
 				'when' => (int) $obj->value,
