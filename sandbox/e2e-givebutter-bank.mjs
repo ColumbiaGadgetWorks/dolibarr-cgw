@@ -8,6 +8,25 @@ import { composeExec } from './lib.mjs';
 import assert from 'node:assert/strict';
 
 const MOCK = process.env.MOCK_URL || 'http://localhost:8090';
+const DOLI = process.env.DOLI_URL || 'http://localhost:8080';
+// A logged-in admin on Dolibarr's pages, for the setup page's Open problems.
+const jar = {};
+async function web(path, form) {
+  const cookie = Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');
+  const init = form
+    ? { method: 'POST', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form), redirect: 'manual' }
+    : { headers: { cookie }, redirect: 'manual' };
+  const r = await fetch(`${DOLI}${path}`, init);
+  for (const c of r.headers.getSetCookie()) {
+    const kv = c.split(';')[0];
+    jar[kv.slice(0, kv.indexOf('='))] = kv.slice(kv.indexOf('=') + 1);
+  }
+  const location = r.headers.get('location');
+  if (r.status === 302 && location) return web(location.replace(/^https?:\/\/[^/]+/, ''));
+  return r.text();
+}
+const tokenOf = (html) => html.match(/name="token" value="([^"]+)"/)[1];
+const decode = (s) => s.replace(/&amp;/g, '&');
 const tick = (args, input) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8', input }).trim();
 const last = (out) => out.split('\n').pop();
 const json = (...args) => JSON.parse(last(tick(args)));
@@ -150,6 +169,19 @@ try {
   r = tx(part.transaction.id);
   assert.equal(r.fk_bank_refund, null);
   assert.equal(r.note, 'partial refund: told a person');
+
+  step('the refund alert stays under Open problems on the setup page until a person marks it handled');
+  await web('/index.php?mainmenu=home', { token: tokenOf(await web('/index.php')), actionlogin: 'login', loginfunction: 'loginfunction', username: 'admin', password: 'admin' });
+  const alertName = `ONBOARDING_ALERT_GB_REFUND_${String(part.transaction.id).toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`;
+  let setup = await web('/custom/onboarding/admin/setup.php');
+  assert.match(setup, /id="open-problems"/, 'the setup page has Open problems');
+  const button = decode(setup).match(new RegExp(`href="([^"]*action=alertdone&alert=${alertName}&token=[^"]+)"`));
+  assert.ok(button, 'the partial refund is listed with Mark as handled');
+  assert.match(setup, /A Givebutter refund needs a decision/);
+  setup = await web(button[1]);
+  assert.ok(!setup.includes(`alert=${alertName}&`), 'gone once marked handled');
+  assert.match(setup, /Marked as handled/);
+  assert.equal(getConst(alertName), '', 'its marker is deleted');
 
   step('the daily Givebutter reconciling: payments, the refund and typed-in interest ticked off; a payout into the wallet is not a line');
   // Givebutter's payouts move each payment into the wallet, inside the account: never a statement line.

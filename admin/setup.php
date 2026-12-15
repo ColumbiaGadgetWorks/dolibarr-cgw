@@ -402,9 +402,44 @@ if (in_array($action, array('runsync', 'rundaily', 'connect', 'roletags', 'fetch
 	exit;
 }
 
+// Mark an open problem handled: one alert() cannot clear on its own (a refund
+// waiting on a decision), or a person dealt with it. A problem still there is
+// emailed about again the next time it is noticed.
+if ($action == 'alertdone') {
+	dol_include_once('/onboarding/class/attention.class.php');
+	$name = GETPOST('alert', 'aZ09');
+	$done = false;
+	foreach (OnboardingAttention::openAlerts($db) as $a) {
+		if ($a['name'] === $name) {
+			dolibarr_del_const($db, $a['name'], $a['entity']);
+			$done = true;
+		}
+	}
+	setEventMessages($done ? 'Marked as handled. If the problem is still there, Dolibarr emails about it again the next time it notices.' : 'That problem was already cleared.', null, $done ? 'mesgs' : 'warnings');
+	header('Location: '.$_SERVER['PHP_SELF'].'#open-problems');
+	exit;
+}
+
 llxHeader('', 'Member onboarding setup');
 $linkback = '<a href="'.DOL_URL_ROOT.'/admin/modules.php?restore_lastsearch_values=1">'.$langs->trans('BackToModuleList').'</a>';
 print load_fiche_titre('Member onboarding setup', $linkback, 'title_setup');
+
+// Open problems: what alert() emailed about and has not cleared.
+dol_include_once('/onboarding/class/attention.class.php');
+$open = OnboardingAttention::openAlerts($db);
+print '<table class="noborder centpercent">';
+print '<tr class="liste_titre" id="open-problems"><td colspan="3">Open problems</td></tr>';
+if (!$open) {
+	print '<tr class="oddeven"><td colspan="3"><span class="opacitymedium">None. Problems Dolibarr emails the alerts address about show here until they clear.</span></td></tr>';
+} else {
+	print '<tr class="oddeven"><td colspan="3"><span class="opacitymedium">Each was emailed to the alerts address. Most clear themselves once fixed; mark one handled when it cannot (a refund waiting on a decision) or you have dealt with it.</span></td></tr>';
+	foreach ($open as $a) {
+		print '<tr class="oddeven"><td>'.dol_escape_htmltag($a['label']).($a['detail'] !== '' ? ' <span class="opacitymedium">('.dol_escape_htmltag($a['detail']).')</span>' : '').'</td>';
+		print '<td class="nowraponall">Last emailed '.dol_print_date($a['when'], 'dayhour').'</td>';
+		print '<td class="right"><a class="butAction" href="'.$_SERVER['PHP_SELF'].'?action=alertdone&alert='.urlencode($a['name']).'&token='.newToken().'">Mark as handled</a></td></tr>';
+	}
+}
+print '</table><br>';
 
 // Run now: the same jobs Dolibarr's scheduler runs on its own.
 print '<table class="noborder centpercent">';

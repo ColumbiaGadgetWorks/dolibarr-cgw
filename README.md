@@ -67,7 +67,8 @@ when the sync was off. A refund is entered when the hourly sync sees it: the pay
 out on the same accounting account (Givebutter keeps its fee, so the fee line stays). A
 refunded member's dues or tab top-up is emailed to the alerts address, as the membership or
 the tab may need changing; a partial refund, whose amount Givebutter does not give, is
-emailed for a person to enter.
+emailed for a person to enter. Both stay under Open problems on the setup page until
+someone marks them handled.
 
 ## Email updates
 
@@ -1028,6 +1029,12 @@ filings. Each line only
 shows for people who may act on it. The same list, without the empty lines, is the **Needs
 attention** box on Dolibarr's home page; it is added to the home page when the module is
 enabled, and can be added or removed with the home page's box picker.
+
+Problems Dolibarr emailed about are listed under **Open problems** on the setup page (the
+Problems still open tile links there), each with when it was last emailed. Most clear
+themselves once fixed. **Mark as handled** clears one that cannot (a refund waiting on a
+decision) or that someone has dealt with; a problem still there is emailed about again the
+next time it is noticed.
 
 ## Email approval
 
