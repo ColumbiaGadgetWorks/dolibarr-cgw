@@ -140,7 +140,7 @@ if ($action == 'edit') {
 			print '<tr><td class="titlefield">'.$label.'</td><td>'.$field.($help !== '' ? '<br><span class="opacitymedium small">'.$help.'</span>' : '').'</td></tr>';
 		};
 		$row('Name', '<input name="label" class="minwidth300" value="'.$v('label').'" required maxlength="100">', 'As people see it, e.g. TrueNAS (CGW).');
-		$row('Id', '<input name="ref" class="minwidth200" value="'.$v('ref').'" required pattern="[a-z0-9][a-z0-9-]*" maxlength="32">', 'Lowercase letters, digits and dashes, e.g. truenas. The report script sends it as REPORT_HOST.');
+		$row('Id', '<input name="ref" class="minwidth200" value="'.$v('ref').'" required pattern="[a-z0-9][a-z0-9\-]*" maxlength="32">', 'Lowercase letters, digits and dashes, e.g. truenas. The report script sends it as REPORT_HOST.');
 		$ksel = '<select name="kind">';
 		foreach (OnboardingServers::KINDS as $k => $label) {
 			$ksel .= '<option value="'.$k.'"'.($v('kind', 'other') == $k ? ' selected' : '').'>'.$label.'</option>';
