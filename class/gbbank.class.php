@@ -337,7 +337,7 @@ class OnboardingGbBank
 		}
 		$this->db->query("UPDATE ".$p."onboarding_gb_bank SET fk_bank_refund = ".((int) $line).", refunded_at = '".$this->db->idate($info['when'])."' WHERE rowid = ".((int) $row->rowid));
 		if ($kind == 'dues' || $kind == 'tab') {
-			$this->svc->alert('gb_refund_'.$txid, 'Givebutter refund: '.$label, "Givebutter refunded this payment, and the refund is now on the Givebutter bank account:\n\n".$label.', '.price(abs($amount)).' on '.dol_print_date($info['when'], 'day').' (Givebutter transaction '.$txid.").\n\n".($kind == 'dues' ? "The member's subscription was not changed: decide whether their membership should end earlier." : "The member's tab was not changed: take the top-up off their tab if it is still there."));
+			$this->svc->alert('gb_refund_'.$txid, 'Givebutter refund: '.$label, "Givebutter refunded this payment, and the refund is now on the Givebutter bank account:\n\n".$label.', '.price(abs($amount)).' on '.dol_print_date($info['when'], 'day').' (Givebutter transaction '.$txid.").\n\n".($kind == 'dues' ? "The member's subscription was not changed. On the module's setup page, under Open problems, choose Missed payment (the refunded period no longer counts; the missed dues steps run) or Cancelled membership (they asked to leave; it ends now), or Mark as handled to change nothing." : "The member's tab was not changed: take the top-up off their tab if it is still there."));
 		}
 		return 'bank: refund '.($reused ? 'matched entry '.$line : 'entered '.$line);
 	}

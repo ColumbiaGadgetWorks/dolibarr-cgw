@@ -8,6 +8,28 @@ import { composeExec } from './lib.mjs';
 import assert from 'node:assert/strict';
 
 const MOCK = process.env.MOCK_URL || 'http://localhost:8090';
+const DOLI = process.env.DOLI_URL || 'http://localhost:8080';
+// A logged-in admin on Dolibarr's pages, for the setup page's Open problems.
+const jar = {};
+async function web(path, form) {
+  const cookie = Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');
+  const init = form
+    ? { method: 'POST', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form), redirect: 'manual' }
+    : { headers: { cookie }, redirect: 'manual' };
+  const r = await fetch(`${DOLI}${path}`, init);
+  for (const c of r.headers.getSetCookie()) {
+    const kv = c.split(';')[0];
+    jar[kv.slice(0, kv.indexOf('='))] = kv.slice(kv.indexOf('=') + 1);
+  }
+  const location = r.headers.get('location');
+  if (r.status === 302 && location) return web(location.replace(/^https?:\/\/[^/]+/, ''));
+  return r.text();
+}
+const tokenOf = (html) => html.match(/name="token" value="([^"]+)"/)[1];
+const decode = (s) => s.replace(/&amp;/g, '&');
+// The setup page's button for an alert: Mark as handled, or a refund's Missed payment or Cancelled membership.
+const alertOf = (txid) => `ONBOARDING_ALERT_GB_REFUND_${String(txid).toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`;
+const buttonOf = (html, alert, action) => (decode(html).match(new RegExp(`href="([^"]*\\?alert=${alert}&token=[^"&]+&action=${action})"`)) || [])[1];
 const tick = (args, input) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8', input }).trim();
 const last = (out) => out.split('\n').pop();
 const json = (...args) => JSON.parse(last(tick(args)));
@@ -38,7 +60,7 @@ try {
 
   step('a member\'s dues: the payment, linked to the member and the subscription, and Givebutter\'s fee');
   const annEmail = `gbb-ann-${stamp}@example.test`;
-  tick(['purchase', 'member', annEmail, '', 'Ann', `Butter${stamp}`]);
+  const annId = Number(last(tick(['purchase', 'member', annEmail, '', 'Ann', `Butter${stamp}`])));
   const dues = await pay({ email: annEmail, first_name: 'Ann', last_name: `Butter${stamp}`, amount: 53.17, fee: 1.83 });
   assert.match(dues.delivery.status, /applied/);
   let r = tx(dues.transaction.id);
@@ -151,6 +173,20 @@ try {
   assert.equal(r.fk_bank_refund, null);
   assert.equal(r.note, 'partial refund: told a person');
 
+  step('the refund alert stays under Open problems on the setup page until a person marks it handled');
+  await web('/index.php?mainmenu=home', { token: tokenOf(await web('/index.php')), actionlogin: 'login', loginfunction: 'loginfunction', username: 'admin', password: 'admin' });
+  const alertName = alertOf(part.transaction.id);
+  let setup = await web('/custom/onboarding/admin/setup.php');
+  assert.match(setup, /id="open-problems"/, 'the setup page has Open problems');
+  const button = buttonOf(setup, alertName, 'alertdone');
+  assert.ok(button, 'the partial refund is listed with Mark as handled');
+  assert.match(setup, /A Givebutter refund needs a decision/);
+  assert.ok(!buttonOf(setup, alertName, 'refundcancelled'), 'a donation\'s refund has no membership choices');
+  setup = await web(button);
+  assert.ok(!setup.includes(`alert=${alertName}&`), 'gone once marked handled');
+  assert.match(setup, /Marked as handled/);
+  assert.equal(getConst(alertName), '', 'its marker is deleted');
+
   step('the daily Givebutter reconciling: payments, the refund and typed-in interest ticked off; a payout into the wallet is not a line');
   // Givebutter's payouts move each payment into the wallet, inside the account: never a statement line.
   await control('payout', { amount: 87.65 });
@@ -165,6 +201,40 @@ try {
     assert.ok(ticked(id), `${what} (entry ${id}) reconciled`);
   }
   console.log('\nGivebutter bank entries: all checks passed');
+
+  step('a member\'s dues refunded as a missed payment: the period no longer counts and the missed dues steps start');
+  await control('refund', { id: dues.transaction.id });
+  tick(['sync']);
+  const annAlert = alertOf(dues.transaction.id);
+  setup = await web('/custom/onboarding/admin/setup.php');
+  assert.match(setup, new RegExp(`Ann Butter${stamp}`), 'the refund names the member');
+  const missedButton = buttonOf(setup, annAlert, 'refundmissed');
+  assert.ok(missedButton, 'Missed payment is offered');
+  assert.ok(buttonOf(setup, annAlert, 'refundcancelled'), 'Cancelled membership is offered');
+  setup = await web(missedButton);
+  assert.match(setup, /dues are now a missed payment/);
+  const ann = JSON.parse(last(tick(['dues', 'show', String(annId)])));
+  assert.equal(ann.state, 'past_due', 'a missed payment: reminders, then the grace period');
+  assert.ok(ann.problem, 'the reminder clock runs');
+  assert.equal(ann.member, 1, 'still a member until the grace period ends');
+  assert.ok(!JSON.parse(last(tick(['pp', 'subs', String(annId)]))).some((s) => s.note === `Givebutter ${dues.transaction.id}`), 'the refunded period is gone');
+  assert.ok(entry(tx(dues.transaction.id).fk_bank), 'the payment stays on the bank account');
+  assert.equal(getConst(annAlert), '', 'decided: no longer open');
+
+  step('a member\'s dues refunded because they cancelled: the membership ends now');
+  const boEmail = `gbb-bo-${stamp}@example.test`;
+  const boId = Number(last(tick(['purchase', 'member', boEmail, '', 'Bo', `Quit${stamp}`])));
+  const boDues = await pay({ email: boEmail, first_name: 'Bo', last_name: `Quit${stamp}`, amount: 53.19, fee: 1.83 });
+  assert.match(boDues.delivery.status, /applied/);
+  await control('refund', { id: boDues.transaction.id });
+  tick(['sync']);
+  const cancel = buttonOf(await web('/custom/onboarding/admin/setup.php'), alertOf(boDues.transaction.id), 'refundcancelled');
+  assert.ok(cancel, 'Cancelled membership is offered');
+  assert.match(await web(cancel), /is cancelled and the badge is listed to turn off/);
+  const bo = JSON.parse(last(tick(['dues', 'show', String(boId)])));
+  assert.equal(bo.state, 'lapsed', 'non-paying now');
+  assert.equal(bo.member, 0, 'the membership is ended');
+  assert.equal(getConst(alertOf(boDues.transaction.id)), '');
 } finally {
   for (const [k, v] of Object.entries(kept)) setConst(k, v);
 }

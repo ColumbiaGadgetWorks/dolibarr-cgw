@@ -20,6 +20,7 @@ class OnboardingAttention
 	/** What the alert keys mean, for the open problems line. */
 	const ALERTS = array(
 		'GIVEBUTTER_SYNC' => 'The hourly Givebutter sync is failing',
+		'GB_REFUND' => 'A Givebutter refund needs a decision',
 		'GIVEBUTTER_WEBHOOK' => 'Givebutter webhooks are being refused',
 		'PAYPAL_SYNC' => 'The hourly PayPal sync is failing',
 		'WEBSITE_CHECKIN' => 'The website has not reached Dolibarr lately',
@@ -59,6 +60,46 @@ class OnboardingAttention
 	}
 
 	/**
+	 * Problems alert() emailed about that have not cleared: alert() keeps the
+	 * time of its last email in ONBOARDING_ALERT_<KEY> until alertClear() or a
+	 * person marks it handled.
+	 *
+	 * @param DoliDB $db Database handler
+	 * @return array<int,array{name:string,entity:int,kind:string,label:string,detail:string,when:int}>
+	 */
+	public static function openAlerts($db)
+	{
+		global $conf;
+		$out = array();
+		$res = $db->query("SELECT name, value, entity FROM ".$db->prefix()."const WHERE name LIKE 'ONBOARDING\\_ALERT\\_%' AND entity IN (0, ".((int) $conf->entity).") ORDER BY value DESC");
+		while ($res && ($obj = $db->fetch_object($res))) {
+			if ($obj->name == 'ONBOARDING_ALERT_EMAIL' || !ctype_digit((string) $obj->value) || (int) $obj->value <= 0) {
+				continue;
+			}
+			$key = substr($obj->name, strlen('ONBOARDING_ALERT_'));
+			$label = '';
+			$kind = '';
+			$detail = '';
+			foreach (self::ALERTS as $k => $l) {
+				if (strpos($key, $k) === 0) {
+					$label = $l;
+					$kind = $k;
+					$detail = preg_replace('/^_/', '', substr($key, strlen($k)));
+				}
+			}
+			$out[] = array(
+				'name' => $obj->name,
+				'entity' => (int) $obj->entity,
+				'kind' => $kind,
+				'label' => $label !== '' ? $label : ucfirst(strtolower(str_replace('_', ' ', $key))),
+				'detail' => $detail,
+				'when' => (int) $obj->value,
+			);
+		}
+		return $out;
+	}
+
+	/**
 	 * Everything this user may act on, waiting or not.
 	 *
 	 * @param User $user Who is looking
@@ -80,22 +121,10 @@ class OnboardingAttention
 			$add('mailgate', 'Emails waiting for approval', 'Held until the approver approves or rejects them; sending failed for some.', $this->count("SELECT COUNT(*) AS n FROM ".$p."onboarding_mail_hold WHERE entity = ".$e." AND status IN ('pending', 'failed')"), $base.'mailgate.php', true);
 
 			$alerts = array();
-			// alert() keeps the time of its last email in ONBOARDING_ALERT_<KEY> until alertClear().
-			$res = $this->db->query("SELECT name, value FROM ".$p."const WHERE name LIKE 'ONBOARDING_ALERT_%' AND entity IN (0, ".$e.")");
-			while ($res && ($obj = $this->db->fetch_object($res))) {
-				if ($obj->name == 'ONBOARDING_ALERT_EMAIL' || !ctype_digit((string) $obj->value) || (int) $obj->value <= 0) {
-					continue;
-				}
-				$key = substr($obj->name, strlen('ONBOARDING_ALERT_'));
-				$label = '';
-				foreach (self::ALERTS as $k => $l) {
-					if (strpos($key, $k) === 0) {
-						$label = $l;
-					}
-				}
-				$alerts[] = $label !== '' ? $label : ucfirst(strtolower(str_replace('_', ' ', $key)));
+			foreach (self::openAlerts($this->db) as $a) {
+				$alerts[] = $a['label'];
 			}
-			$add('alerts', 'Problems still open', $alerts ? implode('; ', array_unique($alerts)).'. Each was emailed to the alerts address and clears itself when fixed.' : 'Problems Dolibarr emailed about (website, Givebutter, votes) that have not cleared yet.', count($alerts), $base.'admin/setup.php', true);
+			$add('alerts', 'Problems still open', $alerts ? implode('; ', array_unique($alerts)).'. Each was emailed to the alerts address. Most clear themselves when fixed; mark the others handled under Open problems on the setup page.' : 'Problems Dolibarr emailed about (website, Givebutter, votes) that have not cleared yet.', count($alerts), $base.'admin/setup.php#open-problems', true);
 
 			// Enabled jobs that failed last time, or are more than two hours late: the
 			// scheduler is not running them.

@@ -78,7 +78,7 @@ if ($job == 'daily') {
 		$adh = new Adherent($db);
 		$adh->fetch((int) $argv[3]);
 		$app = $svc->applicantForMember((int) $adh->id);
-		echo json_encode(array('end' => dol_print_date($adh->datefin, '%Y-%m-%d'), 'state' => $app->payment_state, 'problem' => $app->problem_since))."\n";
+		echo json_encode(array('end' => dol_print_date($adh->datefin, '%Y-%m-%d'), 'state' => $app->payment_state, 'problem' => $app->problem_since, 'member' => (int) $adh->statut))."\n";
 	}
 } elseif ($job == 'pp') {
 	// PayPal sync: pp bank | pp sync | pp reset | pp subs ID | pp row TXID |

@@ -67,7 +67,15 @@ when the sync was off. A refund is entered when the hourly sync sees it: the pay
 out on the same accounting account (Givebutter keeps its fee, so the fee line stays). A
 refunded member's dues or tab top-up is emailed to the alerts address, as the membership or
 the tab may need changing; a partial refund, whose amount Givebutter does not give, is
-emailed for a person to enter.
+emailed for a person to enter. Both stay under Open problems on the setup page until
+someone decides. A member's refunded dues offer two choices there, following the missed dues
+policy: **Missed payment** (the refunded period no longer counts, so the reminders and the
+grace period run as for a failed payment; time paid before still runs out first) and
+**Cancelled membership** (they asked to leave: the membership ends now, they get the
+"Membership cancelled" email instead of "Membership ended", and the badge is listed to turn
+off; cancel their Givebutter plan if it is still running). **Mark as handled** changes
+nothing, for a double charge or a goodwill refund. A partial refund offers only Cancelled
+membership and Mark as handled.
 
 ## Email updates
 
@@ -1028,6 +1036,12 @@ filings. Each line only
 shows for people who may act on it. The same list, without the empty lines, is the **Needs
 attention** box on Dolibarr's home page; it is added to the home page when the module is
 enabled, and can be added or removed with the home page's box picker.
+
+Problems Dolibarr emailed about are listed under **Open problems** on the setup page (the
+Problems still open tile links there), each with when it was last emailed. Most clear
+themselves once fixed. **Mark as handled** clears one that cannot (a refund waiting on a
+decision) or that someone has dealt with; a problem still there is emailed about again the
+next time it is noticed.
 
 ## Email approval
 

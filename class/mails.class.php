@@ -18,6 +18,8 @@ class OnboardingMails
 		'ONBOARDING_MAIL_ALREADY_SUBJECT' => 'You are already a {org} member',
 		'ONBOARDING_MAIL_LAPSED_BODY' => "Hi {firstname},\n\nWe did not receive your dues, so your {org} membership has ended and your badge access will be turned off. You are welcome back any time:\n\n{payment_url}",
 		'ONBOARDING_MAIL_LAPSED_SUBJECT' => 'Your {org} membership has ended',
+		'ONBOARDING_MAIL_CANCELLED_BODY' => "Hi {firstname},\n\nYour {org} membership has been cancelled as you asked, and your badge access will be turned off. Thank you for being a member. You are welcome back any time:\n\n{payment_url}",
+		'ONBOARDING_MAIL_CANCELLED_SUBJECT' => 'Your {org} membership is cancelled',
 		'ONBOARDING_MAIL_REMINDER_BODY' => "Hi {firstname},\n\nYour {org} dues payment did not go through or was cancelled. To keep your membership and badge access, please set up dues again here:\n\n{payment_url}\n\nUse the same email address you joined with. Your membership will end in {days_left} days if we do not hear from you. If dues are a hardship, just reply to this email and we will work something out.",
 		'ONBOARDING_MAIL_REMINDER_PAYPAL_BODY' => "Hi {firstname},\n\nWe have not received your {org} dues through PayPal since {paid_until}. Please check that your PayPal subscription is still active, or set up dues here instead:\n\n{payment_url}\n\nYour membership will end in {days_left} days if we do not hear from you. If dues are a hardship, just reply to this email and we will work something out.",
 		'ONBOARDING_MAIL_REMINDER_SUBJECT' => 'Your {org} dues need attention',
