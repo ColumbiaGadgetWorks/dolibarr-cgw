@@ -254,12 +254,20 @@ class OnboardingDues
 		}
 		$p = $this->db->prefix();
 		// _ matches the one character it stood for.
-		$res = $this->db->query("SELECT b.gb_transaction_id, b.note, y.fk_applicant FROM ".$p."onboarding_gb_bank AS b INNER JOIN ".$p."onboarding_payment AS y ON y.gb_transaction_id = b.gb_transaction_id AND y.entity = b.entity WHERE b.entity = ".((int) $conf->entity)." AND b.kind = 'dues' AND y.fk_applicant > 0 AND UPPER(b.gb_transaction_id) LIKE '".$this->db->escape($detail)."'");
+		$res = $this->db->query("SELECT gb_transaction_id, note FROM ".$p."onboarding_gb_bank WHERE entity = ".((int) $conf->entity)." AND kind = 'dues' AND UPPER(gb_transaction_id) LIKE '".$this->db->escape($detail)."'");
 		$o = $res ? $this->db->fetch_object($res) : null;
 		if (!$o || $this->db->fetch_object($res)) {
 			return null;
 		}
-		$app = $this->svc->fetch((int) $o->fk_applicant);
+		// Its payment looked up by value, not joined: the two tables can differ in
+		// collation (made by different MariaDB versions), and a join on the
+		// column is then refused.
+		$res = $this->db->query("SELECT fk_applicant FROM ".$p."onboarding_payment WHERE entity = ".((int) $conf->entity)." AND gb_transaction_id = '".$this->db->escape((string) $o->gb_transaction_id)."' AND fk_applicant > 0");
+		$y = $res ? $this->db->fetch_object($res) : null;
+		if (!$y) {
+			return null;
+		}
+		$app = $this->svc->fetch((int) $y->fk_applicant);
 		if (!$app || (int) $app->fk_adherent <= 0) {
 			return null;
 		}

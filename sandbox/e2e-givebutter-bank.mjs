@@ -30,6 +30,7 @@ const decode = (s) => s.replace(/&amp;/g, '&');
 // The setup page's button for an alert: Mark as handled, or a refund's Missed payment or Cancelled membership.
 const alertOf = (txid) => `ONBOARDING_ALERT_GB_REFUND_${String(txid).toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`;
 const buttonOf = (html, alert, action) => (decode(html).match(new RegExp(`href="([^"]*\\?alert=${alert}&token=[^"&]+&action=${action})"`)) || [])[1];
+const sql = (q) => composeExec(['db', 'mariadb', '-udolidbuser', '-pdolidbpass', 'dolidb', '-N', '-e', q], { encoding: 'utf8' }).trim();
 const tick = (args, input) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8', input }).trim();
 const last = (out) => out.split('\n').pop();
 const json = (...args) => JSON.parse(last(tick(args)));
@@ -203,38 +204,49 @@ try {
   console.log('\nGivebutter bank entries: all checks passed');
 
   step('a member\'s dues refunded as a missed payment: the period no longer counts and the missed dues steps start');
-  await control('refund', { id: dues.transaction.id });
-  tick(['sync']);
-  const annAlert = alertOf(dues.transaction.id);
-  setup = await web('/custom/onboarding/admin/setup.php');
-  assert.match(setup, new RegExp(`Ann Butter${stamp}`), 'the refund names the member');
-  const missedButton = buttonOf(setup, annAlert, 'refundmissed');
-  assert.ok(missedButton, 'Missed payment is offered');
-  assert.ok(buttonOf(setup, annAlert, 'refundcancelled'), 'Cancelled membership is offered');
-  setup = await web(missedButton);
-  assert.match(setup, /dues are now a missed payment/);
-  const ann = JSON.parse(last(tick(['dues', 'show', String(annId)])));
-  assert.equal(ann.state, 'past_due', 'a missed payment: reminders, then the grace period');
-  assert.ok(ann.problem, 'the reminder clock runs');
-  assert.equal(ann.member, 1, 'still a member until the grace period ends');
-  assert.ok(!JSON.parse(last(tick(['pp', 'subs', String(annId)]))).some((s) => s.note === `Givebutter ${dues.transaction.id}`), 'the refunded period is gone');
-  assert.ok(entry(tx(dues.transaction.id).fk_bank), 'the payment stays on the bank account');
-  assert.equal(getConst(annAlert), '', 'decided: no longer open');
+  // As on an older install moved to a newer MariaDB: the two tables' transaction
+  // ids in different collations, so a join between them is refused.
+  const collation = (t) => sql(`SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'dolidb' AND TABLE_NAME = '${t}' AND COLUMN_NAME = 'gb_transaction_id'`);
+  const keptCollations = { llx_onboarding_gb_bank: collation('llx_onboarding_gb_bank'), llx_onboarding_payment: collation('llx_onboarding_payment') };
+  const setCollation = (t, c) => sql(`ALTER TABLE ${t} MODIFY gb_transaction_id varchar(64) CHARACTER SET utf8mb4 COLLATE ${c} NOT NULL`);
+  setCollation('llx_onboarding_gb_bank', 'utf8mb4_unicode_ci');
+  setCollation('llx_onboarding_payment', 'utf8mb4_uca1400_ai_ci');
+  try {
+    await control('refund', { id: dues.transaction.id });
+    tick(['sync']);
+    const annAlert = alertOf(dues.transaction.id);
+    setup = await web('/custom/onboarding/admin/setup.php');
+    assert.match(setup, new RegExp(`Ann Butter${stamp}`), 'the refund names the member');
+    const missedButton = buttonOf(setup, annAlert, 'refundmissed');
+    assert.ok(missedButton, 'Missed payment is offered');
+    assert.ok(buttonOf(setup, annAlert, 'refundcancelled'), 'Cancelled membership is offered');
+    setup = await web(missedButton);
+    assert.match(setup, /dues are now a missed payment/);
+    const ann = JSON.parse(last(tick(['dues', 'show', String(annId)])));
+    assert.equal(ann.state, 'past_due', 'a missed payment: reminders, then the grace period');
+    assert.ok(ann.problem, 'the reminder clock runs');
+    assert.equal(ann.member, 1, 'still a member until the grace period ends');
+    assert.ok(!JSON.parse(last(tick(['pp', 'subs', String(annId)]))).some((s) => s.note === `Givebutter ${dues.transaction.id}`), 'the refunded period is gone');
+    assert.ok(entry(tx(dues.transaction.id).fk_bank), 'the payment stays on the bank account');
+    assert.equal(getConst(annAlert), '', 'decided: no longer open');
 
-  step('a member\'s dues refunded because they cancelled: the membership ends now');
-  const boEmail = `gbb-bo-${stamp}@example.test`;
-  const boId = Number(last(tick(['purchase', 'member', boEmail, '', 'Bo', `Quit${stamp}`])));
-  const boDues = await pay({ email: boEmail, first_name: 'Bo', last_name: `Quit${stamp}`, amount: 53.19, fee: 1.83 });
-  assert.match(boDues.delivery.status, /applied/);
-  await control('refund', { id: boDues.transaction.id });
-  tick(['sync']);
-  const cancel = buttonOf(await web('/custom/onboarding/admin/setup.php'), alertOf(boDues.transaction.id), 'refundcancelled');
-  assert.ok(cancel, 'Cancelled membership is offered');
-  assert.match(await web(cancel), /is cancelled and the badge is listed to turn off/);
-  const bo = JSON.parse(last(tick(['dues', 'show', String(boId)])));
-  assert.equal(bo.state, 'lapsed', 'non-paying now');
-  assert.equal(bo.member, 0, 'the membership is ended');
-  assert.equal(getConst(alertOf(boDues.transaction.id)), '');
+    step('a member\'s dues refunded because they cancelled: the membership ends now');
+    const boEmail = `gbb-bo-${stamp}@example.test`;
+    const boId = Number(last(tick(['purchase', 'member', boEmail, '', 'Bo', `Quit${stamp}`])));
+    const boDues = await pay({ email: boEmail, first_name: 'Bo', last_name: `Quit${stamp}`, amount: 53.19, fee: 1.83 });
+    assert.match(boDues.delivery.status, /applied/);
+    await control('refund', { id: boDues.transaction.id });
+    tick(['sync']);
+    const cancel = buttonOf(await web('/custom/onboarding/admin/setup.php'), alertOf(boDues.transaction.id), 'refundcancelled');
+    assert.ok(cancel, 'Cancelled membership is offered');
+    assert.match(await web(cancel), /is cancelled and the badge is listed to turn off/);
+    const bo = JSON.parse(last(tick(['dues', 'show', String(boId)])));
+    assert.equal(bo.state, 'lapsed', 'non-paying now');
+    assert.equal(bo.member, 0, 'the membership is ended');
+    assert.equal(getConst(alertOf(boDues.transaction.id)), '');
+  } finally {
+    for (const [t, c] of Object.entries(keptCollations)) setCollation(t, c);
+  }
 } finally {
   for (const [k, v] of Object.entries(kept)) setConst(k, v);
 }
