@@ -211,4 +211,25 @@ class OnboardingCron
 		$this->output = $deadlines->run();
 		return 0;
 	}
+
+	/**
+	 * Hourly: servers that stopped reporting, and the weekly summary of waiting
+	 * server updates (servers.php).
+	 *
+	 * @return int 0 if OK
+	 */
+	public function servers()
+	{
+		dol_include_once('/onboarding/class/server.class.php');
+		$svc = new OnboardingService($this->db);
+		try {
+			$this->output = (new OnboardingServers($this->db, $svc))->run();
+			$svc->alertClear('cron-servers', 'The server updates job runs cleanly again.');
+		} catch (Throwable $e) {
+			$this->error = $e->getMessage();
+			$svc->alert('cron-servers', 'The server updates job failed', 'The job "Onboarding: server updates" stopped with: '.$e->getMessage()."\n\nNobody is told about waiting server updates until it runs cleanly.");
+			return 1;
+		}
+		return 0;
+	}
 }

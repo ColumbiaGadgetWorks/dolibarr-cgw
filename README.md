@@ -1367,6 +1367,35 @@ to member cards). Then, with **Access requests** still off:
 Update the module from the setup page (it turns itself off and on, which creates the four
 `llx_onboarding_access_*` tables and the two member fields). Leave **Access requests** off.
 
+## Server updates
+
+**Onboarding → Servers** (administrators) lists the organization's servers and what each
+said in its last daily update report: updates waiting, security updates, a restart needed,
+apps with newer versions. Each server runs a small script from [`servers/`](servers/README.md)
+once a day and signs its report with its own key, made on that page; Dolibarr holds no login
+to any server, and refuses a report that is not signed with the right key.
+
+The same page sets who is told and when:
+
+- **Tell this group**: a Dolibarr user group; its active users with an email address are
+  emailed. None chosen: the alerts address.
+- **Also on Discord**: post each notice in the Discord Alerts thread too, mentioning them.
+- **Weekly summary**: the day and hour (shop time) of a summary of the servers that need
+  something. Nothing is sent when all are up to date.
+- **Not reporting after**: days without a report before they are told the server has stopped
+  reporting (and told again when it is back).
+
+Security updates are told right away, once, until they are installed. The hourly job
+"Onboarding: server updates" does the not-reporting check and the weekly summary; a server
+needing something also shows under Needs attention. **Send me this week's summary** sends it
+only to the person pressing it, whatever the day.
+
+### Updating to 0.41
+
+Update the module from the setup page (it turns itself off and on, which creates the
+`llx_onboarding_server` table and the hourly job). Then add the servers and their keys, and set
+up their report scripts as the [`servers/` README](servers/README.md) says.
+
 ## Deadline reminders
 
 Any Dolibarr project task can nag the people assigned to it until it is done. Use it for board

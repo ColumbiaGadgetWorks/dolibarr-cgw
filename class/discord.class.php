@@ -666,9 +666,10 @@ class OnboardingDiscord
 	 *
 	 * @param string $title Title
 	 * @param string $text What is wrong (or fixed)
+	 * @param string|null $to Who to mention, comma separated addresses (default: the alerts address)
 	 * @return bool Posted
 	 */
-	public function alert($title, $text)
+	public function alert($title, $text, $to = null)
 	{
 		global $conf;
 		if (!self::on()) {
@@ -676,7 +677,7 @@ class OnboardingDiscord
 		}
 		$people = array();
 		$members = array();
-		foreach (array_filter(array_map('trim', explode(',', $this->svc->alertTo())), 'strlen') as $addr) {
+		foreach (array_filter(array_map('trim', explode(',', $to !== null ? $to : $this->svc->alertTo())), 'strlen') as $addr) {
 			if (preg_match('/<([^>]+)>/', $addr, $mm)) {
 				$addr = $mm[1];
 			}

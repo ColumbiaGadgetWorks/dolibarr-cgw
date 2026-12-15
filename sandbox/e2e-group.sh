@@ -12,11 +12,11 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 declare -A groups=(
-  [purchases]="e2e-purchase.mjs e2e-tab.mjs e2e-mailgate.mjs e2e-discord.mjs e2e-security.mjs"
+  [purchases]="e2e-purchase.mjs e2e-tab.mjs e2e-mailgate.mjs e2e-discord.mjs e2e-security.mjs e2e-servers.mjs"
   [trainings]="e2e-training.mjs e2e-spot.mjs e2e-vote.mjs e2e-filing.mjs e2e-freeclass.mjs e2e-vote-discord.mjs e2e-access.mjs e2e-authentik.mjs e2e-access-requests.mjs"
   [money]="e2e-paypal.mjs e2e-reconcile.mjs e2e-plaid.mjs e2e-venmo.mjs e2e-givebutter-bank.mjs"
 )
-all="e2e-purchase.mjs e2e-tab.mjs e2e-training.mjs e2e-spot.mjs e2e-vote.mjs e2e-mailgate.mjs e2e-discord.mjs e2e-paypal.mjs e2e-filing.mjs e2e-reconcile.mjs e2e-plaid.mjs e2e-venmo.mjs e2e-security.mjs e2e-freeclass.mjs e2e-vote-discord.mjs e2e-access.mjs e2e-givebutter-bank.mjs e2e-authentik.mjs e2e-access-requests.mjs"
+all="e2e-purchase.mjs e2e-tab.mjs e2e-training.mjs e2e-spot.mjs e2e-vote.mjs e2e-mailgate.mjs e2e-discord.mjs e2e-paypal.mjs e2e-filing.mjs e2e-reconcile.mjs e2e-plaid.mjs e2e-venmo.mjs e2e-security.mjs e2e-freeclass.mjs e2e-vote-discord.mjs e2e-access.mjs e2e-givebutter-bank.mjs e2e-authentik.mjs e2e-access-requests.mjs e2e-servers.mjs"
 
 # Every script in exactly one group, and in "all".
 listed=$(printf '%s\n' ${groups[@]} | sort)
