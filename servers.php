@@ -108,7 +108,7 @@ foreach ($servers as $s) {
 	print '<td>'.($s->reported ? dol_print_date($s->reported, 'dayhour', 'tzuserrel') : '<span class="opacitymedium">none yet</span>').(strlen((string) $s->secret) < 32 ? ' <span class="badge badge-status8">no key</span>' : '').'</td>';
 	print '<td class="right nowraponall"><a class="button smallpaddingimp" href="'.$_SERVER['PHP_SELF'].'?action=edit&id='.((int) $s->rowid).'">Edit</a></td></tr>';
 	if ($d && (!empty($d['important']) || !empty($d['apps']) || !empty($d['note']))) {
-		print '<tr class="oddeven"><td></td><td colspan="5"><pre class="small" style="margin:0;white-space:pre-wrap">'.dol_escape_htmltag($sv->describe($s)).'</pre></td></tr>';
+		print '<tr class="oddeven"><td></td><td colspan="5"><pre class="small" style="margin:0;white-space:pre-wrap">'.dol_escape_htmltag($sv->describe($s), 0, 1).'</pre></td></tr>';
 	}
 }
 if (!$servers) {
@@ -140,7 +140,7 @@ if ($action == 'edit') {
 			print '<tr><td class="titlefield">'.$label.'</td><td>'.$field.($help !== '' ? '<br><span class="opacitymedium small">'.$help.'</span>' : '').'</td></tr>';
 		};
 		$row('Name', '<input name="label" class="minwidth300" value="'.$v('label').'" required maxlength="100">', 'As people see it, e.g. TrueNAS (CGW).');
-		$row('Id', '<input name="ref" class="minwidth200" value="'.$v('ref').'" required pattern="[a-z0-9][a-z0-9-]*" maxlength="32">', 'Lowercase letters, digits and dashes, e.g. truenas. The report script sends it as REPORT_HOST.');
+		$row('Id', '<input name="ref" class="minwidth200" value="'.$v('ref').'" required pattern="[a-z0-9][a-z0-9\-]*" maxlength="32">', 'Lowercase letters, digits and dashes, e.g. truenas. The report script sends it as REPORT_HOST.');
 		$ksel = '<select name="kind">';
 		foreach (OnboardingServers::KINDS as $k => $label) {
 			$ksel .= '<option value="'.$k.'"'.($v('kind', 'other') == $k ? ' selected' : '').'>'.$label.'</option>';

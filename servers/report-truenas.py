@@ -23,7 +23,13 @@ def mid(method, *args):
                          capture_output=True, text=True, timeout=120)
     if out.returncode != 0:
         raise RuntimeError(f"midclt {method}: {out.stderr.strip()[-300:]}")
-    return json.loads(out.stdout) if out.stdout.strip() else None
+    text = out.stdout.strip()
+    if not text:
+        return None
+    try:
+        return json.loads(text)
+    except ValueError:  # some calls (system.version) print a bare string
+        return text
 
 
 def build():
