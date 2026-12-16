@@ -108,7 +108,7 @@ foreach ($servers as $s) {
 	print '<td>'.($s->reported ? dol_print_date($s->reported, 'dayhour', 'tzuserrel') : '<span class="opacitymedium">none yet</span>').(strlen((string) $s->secret) < 32 ? ' <span class="badge badge-status8">no key</span>' : '').'</td>';
 	print '<td class="right nowraponall"><a class="button smallpaddingimp" href="'.$_SERVER['PHP_SELF'].'?action=edit&id='.((int) $s->rowid).'">Edit</a></td></tr>';
 	if ($d && (!empty($d['important']) || !empty($d['apps']) || !empty($d['note']))) {
-		print '<tr class="oddeven"><td></td><td colspan="5"><pre class="small" style="margin:0;white-space:pre-wrap">'.dol_escape_htmltag($sv->describe($s)).'</pre></td></tr>';
+		print '<tr class="oddeven"><td></td><td colspan="5"><pre class="small" style="margin:0;white-space:pre-wrap">'.dol_escape_htmltag($sv->describe($s), 0, 1).'</pre></td></tr>';
 	}
 }
 if (!$servers) {

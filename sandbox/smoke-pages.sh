@@ -40,6 +40,7 @@ check 'attention.php' 'Scheduled jobs failing'
 check 'attention.php' 'Servers needing updates'
 check 'servers.php' 'Who is told, and when'
 after e2e-servers.mjs && check 'servers.php' 'data-state="ok"'
+after e2e-servers.mjs && check 'servers.php' '^Updates waiting: 0' # the detail keeps its line breaks
 check '../../index.php?mainmenu=home' 'All checks'
 check 'home.php' 'Recent dues payments'
 check 'home.php' 'Active members'

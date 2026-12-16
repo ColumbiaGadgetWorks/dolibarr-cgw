@@ -120,6 +120,6 @@ assert.equal(json('servers', 'show', REF).state, 'off');
 
 // Leave it checked and reporting for smoke-pages.sh.
 json('servers', 'save', JSON.stringify({ ref: REF, label: `TrueNAS ${stamp}`, kind: 'truenas', note: '', active: 1 }), String(saved.id));
-await send({ os: 'TrueNAS-25.10.10', pending: 0, security: 0 }, { key: KEY });
+await send({ os: 'TrueNAS-25.10.10', pending: 0, security: 0, note: 'all current' }, { key: KEY });
 setConst('ONBOARDING_SERVERS_GROUP', '');
 console.log('\nservers: all checks passed');
