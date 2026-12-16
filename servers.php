@@ -132,7 +132,7 @@ if ($action == 'edit') {
 			$url = dol_buildpath('/onboarding/public/server.php', 2);
 			print '<div class="warning" data-newkey><p><strong>The new key is shown only now.</strong> Put these three lines in the server\'s report settings file (see the README in the module\'s <code>servers</code> folder). The old key no longer works.</p>';
 			print '<pre data-key="'.dol_escape_htmltag($shownKey).'">REPORT_URL='.dol_escape_htmltag($url)."\nREPORT_HOST=".$v('ref')."\nREPORT_KEY=".dol_escape_htmltag($shownKey).'</pre>';
-			print '<p class="small opacitymedium">On the organization\'s network the server can use Dolibarr\'s own address instead of the public one, e.g. <code>http://192.168.50.15:30930/custom/onboarding/public/server.php</code>.</p></div>';
+			print '<p class="small opacitymedium">On the organization\'s network the server can use Dolibarr\'s own address instead of the public one, e.g. <code>http://DOLIBARR-LAN-ADDRESS:PORT/custom/onboarding/public/server.php</code>.</p></div>';
 		}
 		print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'">'.$hidden.'<input type="hidden" name="action" value="save"><input type="hidden" name="id" value="'.$id.'">';
 		print '<table class="border centpercent">';

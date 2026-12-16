@@ -36,7 +36,7 @@ the report instead of sending it.
 4. Make it run every day, as below.
 
 On the organization's network, `REPORT_URL` can be Dolibarr's own address,
-e.g. `http://192.168.50.15:30930/custom/onboarding/public/server.php`.
+e.g. `http://DOLIBARR-LAN-ADDRESS:PORT/custom/onboarding/public/server.php`.
 
 ### TrueNAS
 
