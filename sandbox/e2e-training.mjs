@@ -140,7 +140,11 @@ step('a new person becomes a non-member and must sign the waiver first');
 const nina = `nina-${ts}@example.test`;
 assert.equal((await api('trainee', { email: nina })).kind, 'new');
 assert.equal((await api('book', { email: nina, tool, slot: s1.slot, start: s1.start })).status, 400, 'nobody new can book');
-assert.equal((await api('traineenew', { email: nina, firstname: 'Nina', lastname: 'Newcomer', ip: '203.0.113.7' })).kind, 'nonmember');
+tick('unsubscribe', nina); // opted out before: ticking the box is a fresh request
+assert.equal((await api('traineenew', { email: nina, firstname: 'Nina', lastname: 'Newcomer', notify_news: true, ip: '203.0.113.7' })).kind, 'nonmember');
+const ninaList = JSON.parse(tick('contact', nina));
+assert.equal(ninaList.tagged, true);
+assert.equal(ninaList.unsubscribed, false);
 const np = JSON.parse(bk('person', nina));
 assert.ok(np.member > 0 && np.contact > 0, 'contact and draft member card');
 assert.equal(Number(np.applicant.training_only), 1);

@@ -424,6 +424,7 @@ class OnboardingBooking
 				$c = new Contact($this->db);
 				if ($c->fetch((int) $cid) > 0) {
 					$this->svc->updates()->tagForUpdates($c, false);
+					$c->setNoEmail(0); // a fresh request, as on the membership signup
 				}
 			}
 			$p = $this->person($email);

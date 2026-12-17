@@ -137,7 +137,8 @@ try {
   const done = await (await fetch(link.split('?')[0], { method: 'POST', body: new URLSearchParams({ y: u.searchParams.get('y'), e: u.searchParams.get('e'), k: u.searchParams.get('k') }) })).text();
   assert.match(done, /recorded as done/);
   assert.equal(JSON.parse(sec('reviews'))[year].by, owner);
-  assert.equal(sec('yearly', '15'), `access review: ${year} done`, 'no more reminders');
+  // From mid-December, 15 days on is next year, whose review is not due yet: no reminder either way.
+  assert.match(sec('yearly', '15'), month === 12 ? /^access review: (\d{4} done|not due)$/ : /^access review: \d{4} done$/, 'no more reminders');
 
   step('the monthly security check: emailed when its issue opens, reminded weekly, overdue after 14 days, quiet once closed');
   const ghControl = async (b) => (await (await fetch(`${MOCK}/control/github`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })).json()).calls;
