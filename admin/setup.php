@@ -510,7 +510,7 @@ print ' Update downloads the newest version from GitHub, keeps a backup of this 
 if ($cannot !== '') {
 	print '<span class="warning">'.dol_escape_htmltag($cannot).'</span><br>';
 } else {
-	print '<a class="butAction" href="'.$_SERVER['PHP_SELF'].'?action=selfupdate&token='.newToken().'" onclick="return confirm(\'Update Member onboarding from GitHub and turn it off and on?\')">Update from GitHub'.($latest !== '' && version_compare($latest, $installed, '>') ? ' to '.dol_escape_htmltag($latest) : '').'</a> ';
+	print '<a class="butAction" href="'.$_SERVER['PHP_SELF'].'?action=selfupdate&token='.newToken().'">Update from GitHub'.($latest !== '' && version_compare($latest, $installed, '>') ? ' to '.dol_escape_htmltag($latest) : '').'</a> ';
 }
 print '<a class="butAction" href="'.$_SERVER['PHP_SELF'].'?action=checkupdate&token='.newToken().'">Check again</a>';
 print '</td></tr></table><br>';
