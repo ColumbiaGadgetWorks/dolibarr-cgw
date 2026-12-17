@@ -83,7 +83,8 @@ The website's "Get updates by email" box sends each address here. It becomes a D
 **contact** tagged **Email updates** (the tag name is on the setup page), with both notify
 fields ticked; an existing contact with that address just gets the tag. Someone who ticks
 either notify box during the membership signup gets the tag too, and stays on the list even
-if they never finish joining. Signing up on the website again takes the address off
+if they never finish joining. Signing up again (that box, a notify box on the membership or
+training signup, or the updates box on a free class sign-up) takes the address off
 Dolibarr's unsubscribe list, since it is a fresh request.
 
 To send an update: Tools, EMailing, New emailing. Write it, then under Recipients add
@@ -91,13 +92,17 @@ To send an update: Tools, EMailing, New emailing. Write it, then under Recipient
 the message so people can opt out; Dolibarr skips unsubscribed addresses on every later
 emailing. Dolibarr needs an outgoing mail server (Setup, Emails) to send.
 
+Keep the EMailing module on even if the updates are sent by another program (CGW's go out
+from the Content Studio): with it off, Dolibarr's REST API ignores the opt-out (`no_email`)
+without an error, and a later import would put people who unsubscribed back on the list.
+
 **Import email list** on the setup page takes an old list: the website's subscriber CSV, or
 a subscriber export from an old site. Paste it, press Check to preview, then Import. Only an
 `email` column is needed; a name and a signup date are kept when present. Addresses that
 unsubscribed are skipped, and running it twice adds nobody twice.
 
 This needs the **Tags/Categories** module, which is now enabled along with this one. On an
-existing install, enable Tags/Categories by hand (and EMailing, to send).
+existing install, enable Tags/Categories and EMailing by hand.
 
 ## Install
 

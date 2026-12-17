@@ -392,9 +392,12 @@ assert.equal(contactOf(sub1).unsubscribed, false);
 
 step('email updates: a join signup with a notify box ticked is on the list, and stays after cleanup');
 const sub2 = `e2e-joinnews-${Date.now()}@example.test`;
+tick('unsubscribe', sub2); // opted out before: ticking the box is a fresh request
+assert.equal(contactOf(sub2).unsubscribed, true);
 assert.equal((await api('start', { firstname: 'Nia', lastname: 'News', email: sub2, notify_news: true })).ok, true);
 let c2 = contactOf(sub2);
 assert.equal(c2.tagged, true);
+assert.equal(c2.unsubscribed, false);
 assert.equal(String(c2.fields.options_notify_news), '1');
 assert.ok(!Number(c2.fields.options_notify_events), 'only the ticked box is set');
 console.log(tick('daily', '31'));

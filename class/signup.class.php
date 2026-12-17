@@ -139,11 +139,13 @@ class OnboardingSignup
 		$token = $this->issueToken($app, true);
 		$this->svc->syncExtraFields($app);
 		// Either box ticked puts them on the email updates list too. The two
-		// notify fields keep exactly what was ticked.
+		// notify fields keep exactly what was ticked. It is a fresh request, so it
+		// also takes the address off Dolibarr's unsubscribe list.
 		if (!empty($in['notify_events']) || !empty($in['notify_news'])) {
 			$tagged = new Contact($this->db);
 			if ($tagged->fetch((int) $cid) > 0) {
 				$this->svc->updates()->tagForUpdates($tagged, false);
+				$tagged->setNoEmail(0);
 			}
 		}
 
