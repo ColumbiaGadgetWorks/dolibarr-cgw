@@ -7,6 +7,10 @@
 --           -> no_show (second), other (waiting on the secretary),
 --           refund_requested -> refunded, cancelled, expired (hold ran out)
 --   price_type: member, nonmember, free
+--   source: web (picked a trainer's weekly time), request (picked a Thursday; a
+--     trainer claims it, fk_trainer is empty until then), spot, class, free
+--   asked_at: when the trainers were last asked to take a request
+--   pay_method: givebutter, venmo, tab or free
 --   trainer_sent / trainee_sent: comma separated names of the emails already
 --     sent for the current date, so none goes twice; cleared when the date moves
 CREATE TABLE llx_onboarding_booking(
@@ -44,6 +48,8 @@ CREATE TABLE llx_onboarding_booking(
 	answered_at datetime,
 	fk_training integer,
 	source varchar(10) DEFAULT 'web' NOT NULL,
+	asked_at datetime,
+	pay_method varchar(12),
 	ip varchar(64),
 	datec datetime,
 	tms timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP

@@ -31,10 +31,11 @@ $back = $_SERVER['PHP_SELF'].($id ? '?action=edit&id='.$id : '');
 
 if ($canedit && $action == 'save') {
 	$in = array();
-	foreach (array('ref', 'label', 'zone', 'fee', 'member_discount', 'trainer_share', 'seats', 'minutes', 'covers', 'wiki_url', 'page_url') as $k) {
+	foreach (array('ref', 'label', 'zone', 'fee', 'member_discount', 'trainer_share', 'seats', 'minutes', 'min_age', 'covers', 'wiki_url', 'page_url') as $k) {
 		$in[$k] = GETPOST($k, 'alphanohtml');
 	}
 	$in['bookable'] = GETPOST('bookable', 'int');
+	$in['gate'] = GETPOST('gate', 'int');
 	$in['active'] = GETPOST('active', 'int');
 	$r = $bk->schedule()->saveTool($in, $user, $id);
 	setEventMessages($r['ok'] ? 'Saved, and sent to the website.' : $r['error'], null, $r['ok'] ? 'mesgs' : 'errors');
@@ -74,7 +75,7 @@ if ($canedit && $action == 'push') {
 $hidden = '<input type="hidden" name="token" value="'.newToken().'">';
 llxHeader('', 'Training tools');
 print load_fiche_titre('Training tools', $canedit ? '<a class="butAction" href="'.$_SERVER['PHP_SELF'].'?action=edit">New tool</a>' : '', 'members');
-print '<p class="opacitymedium">Tools that need training before solo use. Each has a fee (members get the discount), a zone whose budget gets its share, and trainers with a weekly time people can book on the website. Every change goes to the website straight away.</p>';
+print '<p class="opacitymedium">Tools that need training before solo use. Each has a fee (members get the discount), a zone whose budget gets its share, and trainers (the zone\'s Boss and who they appoint). People request a training night on the website; trainers take requests on Discord. Every change goes to the website straight away.</p>';
 
 // Website sync.
 $version = $bk->schedule()->version();
@@ -102,12 +103,12 @@ while ($resql && ($o = $db->fetch_object($resql))) {
 }
 
 print '<div class="div-table-responsive"><table class="noborder centpercent">';
-print '<tr class="liste_titre"><td>Zone</td><td>Tool</td><td class="right">Fee</td><td class="right">Members</td><td class="center">Seats</td><td>Trainers and times</td><td class="right">Trained</td><td class="right">Booked</td><td class="right">Fees</td><td></td></tr>';
+print '<tr class="liste_titre"><td>Zone</td><td>Tool</td><td class="right">Fee</td><td class="right">Members</td><td class="center">Seats</td><td>Trainers</td><td class="right">Trained</td><td class="right">Booked</td><td class="right">Fees</td><td></td></tr>';
 $tools = $bk->schedule()->tools();
 foreach ($tools as $t) {
 	$slots = array();
-	foreach ($bk->schedule()->slots((int) $t->rowid) as $s) {
-		$slots[] = dol_escape_htmltag(trim($s->firstname.' '.$s->lastname)).' <span class="opacitymedium">'.OnboardingBooking::WEEKDAYS[(int) $s->weekday].' '.dol_escape_htmltag($s->start_time).'</span>';
+	foreach ($bk->schedule()->trainers($t) as $tr) {
+		$slots[] = dol_escape_htmltag(trim($tr->firstname.' '.$tr->lastname)).' <span class="opacitymedium">'.dol_escape_htmltag($tr->how).'</span>';
 	}
 	$st = isset($stats['id'.$t->rowid]) ? $stats['id'.$t->rowid] : (isset($stats['name'.$t->label]) ? $stats['name'.$t->label] : null);
 	print '<tr class="oddeven'.($t->active ? '' : ' opacitymedium').'"><td>'.dol_escape_htmltag($t->zone).'</td>';
@@ -138,7 +139,7 @@ if ($action == 'edit') {
 	$ro = $canedit ? '' : ' disabled';
 	$row('Name', '<input name="label" class="minwidth300" value="'.$v('label').'" required'.$ro.'>', 'As people see it, e.g. 3D printers.');
 	$row('Id', '<input name="ref" class="minwidth200" value="'.$v('ref').'" required pattern="[a-z0-9][a-z0-9-]*"'.$ro.'>', 'Lowercase letters, digits and dashes, e.g. 3d-printers. The website uses it in links; never give it to another tool.');
-	$zsel = '<select name="zone"'.$ro.'>';
+	$zsel = '<select name="zone"'.$ro.'>'.($t && $t->ref === OnboardingSchedule::ORIENTATION ? '<option value=""'.($t->zone === '' ? ' selected' : '').'>(no zone)</option>' : '');
 	foreach ($zones as $z) {
 		$zsel .= '<option'.($t && $t->zone == $z ? ' selected' : '').'>'.dol_escape_htmltag($z).'</option>';
 	}
@@ -146,8 +147,10 @@ if ($action == 'edit') {
 	$row('Fee', '<input name="fee" class="width75" value="'.($t ? price2num($t->fee) : '10').'"'.$ro.'>', 'What a non-member pays.');
 	$row('Member discount (%)', '<input name="member_discount" class="width75" value="'.($t ? price2num($t->member_discount) : '50').'"'.$ro.'>', 'Paid-up members pay the fee less this. 50 means half price.');
 	$row('Trainer\'s share (%)', '<input name="trainer_share" class="width75" value="'.($t && $t->trainer_share !== null ? price2num($t->trainer_share) : '').'"'.$ro.'>', 'Of what arrives after Givebutter\'s fee. Empty: the setup page\'s '.price2num(OnboardingTraining::trainerShare() * 100).'%.');
-	$row('Seats per class', '<input name="seats" class="width75" value="'.($t ? (int) $t->seats : 1).'"'.$ro.'>', 'Most people booked on one session. A trainer\'s time can set its own.');
+	$row('Seats per class', '<input name="seats" class="width75" value="'.($t ? (int) $t->seats : 1).'"'.$ro.'>', 'Most people trained together on one night.');
 	$row('Length (minutes)', '<input name="minutes" class="width75" value="'.($t ? (int) $t->minutes : 60).'"'.$ro.'>');
+	$row('Youngest trainee', '<input name="min_age" class="width50" value="'.($t ? (int) $t->min_age : 18).'"'.$ro.'>', 'Age on the training night. Under 18, a parent or guardian signs the waiver. 0: no limit.');
+	$row('Needs training to use', '<input type="checkbox" name="gate" value="1"'.(!$t || $t->gate ? ' checked' : '').$ro.'>', 'On: only people trained on it may use it alone. Off: anyone oriented may.');
 	$row('Covers', '<input name="covers" class="minwidth400" value="'.$v('covers').'"'.$ro.'>', 'The machines one training covers, e.g. Bambu Lab X1 Carbon, Bambu Lab A1.');
 	$row('Training documents', '<input name="wiki_url" class="minwidth400" value="'.$v('wiki_url').'"'.$ro.'>', 'The wiki page trainees read first.');
 	$row('Website page', '<input name="page_url" class="minwidth400" value="'.$v('page_url').'"'.$ro.'>', 'e.g. /tools/3d-printers/ . The page\'s front matter needs <code>training: true</code> and <code>trainingTool: '.($t ? dol_escape_htmltag($t->ref) : '&lt;id&gt;').'</code>.');
@@ -160,36 +163,27 @@ if ($action == 'edit') {
 	print '</form>';
 
 	if ($t) {
-		print '<br><h3>Trainers and their times</h3>';
-		print '<p class="opacitymedium">A trainer is a current member who is trained on this tool. Each weekly time is one session people can book. Adding someone gives them the "Trainer: '.dol_escape_htmltag($t->label).'" tag; removing their last time takes it away.</p>';
-		print '<div class="div-table-responsive"><table class="noborder centpercent"><tr class="liste_titre"><td>Trainer</td><td>Every</td><td>At</td><td class="right">Minutes</td><td class="right">Seats</td><td></td></tr>';
+		print '<br><h3>Trainers</h3>';
+		print '<p class="opacitymedium">The Boss of the '.dol_escape_htmltag($t->zone).' zone trains on it and appoints other trainers on the <a href="'.dol_buildpath('/onboarding/trainers.php', 1).'">Trainers</a> page. People request a training night on the website; the first trainer to say yes takes it. Trainers get the "Trainer: '.dol_escape_htmltag($t->label).'" tag.</p>';
+		$list = array();
+		foreach ($bk->schedule()->trainers($t) as $tr) {
+			$list[] = '<a href="'.DOL_URL_ROOT.'/adherents/card.php?rowid='.((int) $tr->rowid).'">'.dol_escape_htmltag(trim($tr->firstname.' '.$tr->lastname)).'</a> <span class="opacitymedium">('.dol_escape_htmltag($tr->how).')</span>';
+		}
+		print $list ? '<p>'.implode('<br>', $list).'</p>' : '<p class="error">Nobody trains this tool yet, so it cannot be requested.</p>';
+		// Weekly times from before training nights: still honoured, no longer added.
 		$slots = $bk->schedule()->slots($id);
-		foreach ($slots as $s) {
-			print '<tr class="oddeven"><td><a href="'.DOL_URL_ROOT.'/adherents/card.php?rowid='.((int) $s->fk_adherent).'">'.dol_escape_htmltag(trim($s->firstname.' '.$s->lastname)).'</a></td><td>'.OnboardingBooking::WEEKDAYS[(int) $s->weekday].'</td><td>'.dol_escape_htmltag($s->start_time).'</td>';
-			print '<td class="right">'.((int) ($s->minutes ?: $t->minutes)).'</td><td class="right">'.((int) ($s->seats ?: $t->seats)).'</td><td class="right">';
-			if ($canedit) {
-				print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'" class="inline-block">'.$hidden.'<input type="hidden" name="id" value="'.$id.'"><input type="hidden" name="slot" value="'.((int) $s->rowid).'"><button class="button smallpaddingimp" name="action" value="delslot">Remove</button></form>';
-			}
-			print '</td></tr>';
-		}
-		if (!$slots) {
-			print '<tr><td colspan="6"><span class="opacitymedium">Nobody trains this tool yet, so it cannot be booked.</span></td></tr>';
-		}
-		print '</table></div>';
-		if ($canedit) {
-			print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'">'.$hidden.'<input type="hidden" name="action" value="addslot"><input type="hidden" name="id" value="'.$id.'">';
-			print '<select name="trainer" class="minwidth200"><option value="0">Trainer…</option>';
-			foreach ($bk->training->members() as $m) {
-				if ((int) $m->statut == Adherent::STATUS_VALIDATED) {
-					print '<option value="'.((int) $m->rowid).'">'.dol_escape_htmltag(trim($m->firstname.' '.$m->lastname)).($bk->schedule()->isTrainedOn((int) $m->rowid, $t) ? '' : ' (not trained on it)').'</option>';
+		if ($slots) {
+			print '<h3>Old weekly times</h3><p class="opacitymedium">From before training nights. Bookings already made keep their date; remove a time once nobody needs it.</p>';
+			print '<div class="div-table-responsive"><table class="noborder centpercent"><tr class="liste_titre"><td>Trainer</td><td>Every</td><td>At</td><td class="right">Minutes</td><td class="right">Seats</td><td></td></tr>';
+			foreach ($slots as $s) {
+				print '<tr class="oddeven"><td><a href="'.DOL_URL_ROOT.'/adherents/card.php?rowid='.((int) $s->fk_adherent).'">'.dol_escape_htmltag(trim($s->firstname.' '.$s->lastname)).'</a></td><td>'.OnboardingBooking::WEEKDAYS[(int) $s->weekday].'</td><td>'.dol_escape_htmltag($s->start_time).'</td>';
+				print '<td class="right">'.((int) ($s->minutes ?: $t->minutes)).'</td><td class="right">'.((int) ($s->seats ?: $t->seats)).'</td><td class="right">';
+				if ($canedit) {
+					print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'" class="inline-block">'.$hidden.'<input type="hidden" name="id" value="'.$id.'"><input type="hidden" name="slot" value="'.((int) $s->rowid).'"><button class="button smallpaddingimp" name="action" value="delslot">Remove</button></form>';
 				}
+				print '</td></tr>';
 			}
-			print '</select> every <select name="weekday">';
-			foreach (OnboardingBooking::WEEKDAYS as $n => $d) {
-				print '<option value="'.$n.'"'.($n == 4 ? ' selected' : '').'>'.$d.'</option>';
-			}
-			print '</select> at <input name="time" class="width50" value="17:00"> for <input name="minutes" class="width50" placeholder="'.((int) $t->minutes).'"> minutes, <input name="seats" class="width50" placeholder="'.((int) $t->seats).'"> seats ';
-			print '<button class="button smallpaddingimp" type="submit">Add</button></form>';
+			print '</table></div>';
 		}
 	}
 }

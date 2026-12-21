@@ -197,14 +197,59 @@ requests the sandbox runs the Dolibarr release the TrueNAS runs (`.github/scan-i
 the weekly run adds `latest` and 19.0.4. `sandbox/e2e.mjs` runs first in each group: signup, drawn signatures, payment, duplicate webhooks, a missed webhook caught by
 the sync, cancellation, reminders, lapse, rejoining, cleanup of abandoned signups, the
 Connect Givebutter button, the legacy import, and the deadline reminders (weekly reminders,
-escalation, the mark-complete link, next year's copy). `sandbox/e2e-training.mjs` walks training bookings: a tool and trainer, new, non-member, member and under-18 trainees, signing, holds, payments matched after Givebutter's fee, the trainer's and trainee's email buttons, refunds, no-shows, unconfirmed sessions, closed days, free trainings, a group class, the masked lookup and a new waiver version. `sandbox/e2e-vote.mjs` runs a member vote from the officers' email links: notice, running for seats, floor nominations, opening at the meeting, the 30-day and full-member rules, the secret ballot, resending a ballot, counting with quorum, two-thirds and a tiebreak, GitHub tagging and posting (on a fake GitHub), a practice vote and the reminder schedule. `sandbox/e2e-filing.mjs` runs a yearly filing from the treasurer's email links: the start day, weekly reminders, uploads sorted by month, a reconciled month, marking a report none, All uploaded, the 990-N values and gross receipts, the board's escalation, the questions box, and both filings done. `sandbox/e2e-reconcile.mjs` reconciles a bank export with junk above the columns, a card export with the signs reversed, PayPal-style payments with fees, OFX, refused files, a person's decisions, and the PayPal account from the fake PayPal. `sandbox/e2e-spot.mjs` runs on-the-spot trainings: the trainer's link (only for a trainer trained on the tool), the refusals, a trainee saying no, three at most, someone new signing and paying, a member at the member price, the trainer recording it or saying it did not happen, and a request expiring. `sandbox/e2e-plaid.mjs` connects a bank on a fake Plaid, feeds its accounts, reads transactions into reconciling (matched, pending, taken back), handles the bank wanting the login again, and disconnects. `sandbox/e2e-security.mjs` disables the logins of an officer who loses the tag and a member whose membership ends (after a warning, and not when put right in time), deletes bank data past 7 years, and runs the yearly access review from its email to its done link. `sandbox/e2e-access.mjs` checks access requests stay hidden while off, then edits the Access services catalogue through its page (new, edit, refused input, delete), gives and takes a service through the fake provisioner (pause, resume, remove, a failure) and reads the log. `sandbox/e2e-authentik.mjs` runs the authentik provisioner against a fake authentik (`sandbox/mock-authentik.js`): the connection check, adding once, pause, resume and remove, finding someone again by the stored id, invitations for someone with no account (reused, then one carrying two groups, never logged, then signing up), `cgw-admin`/`cgw-board` and unlisted groups refused before any call, authentik's 403, a retryable 503, a refused token, the member card's Access tab, and the keys' rotate-by dates and weekly reminders. `sandbox/e2e-access-requests.mjs` asks for access through the request page (a link only to a member card, the same answer for any email, the limits), approves by email link (opening decides nothing), with two approvals, by an administrator and on Discord, rejects with a reason, refuses deciding your own request and a lapsed member asking, withdraws, retries a grant that failed, imports a group's members, and runs the nightly check: dry run, warn, renew in time, the circuit breaker, pause, resume on renewal, removal after 90 days, a stale sync, and automatic and role services. `sandbox/e2e-givebutter-bank.mjs` enters Givebutter payments on a bank account: dues linked to the member and subscription, a fee the payer covered, a donation, a training fee and a tab top-up on their accounts, no double entries from the webhook and the sync, an entry typed in by hand used instead of a new one, the catch-up (preview, claiming older entries, entering what was missed), a Givebutter export that only ticks them off, a refund and a partial refund, and the daily Givebutter reconciling (payments, the refund and typed-in interest; a payout into the wallet is not a line). CI also checks that the staff pages render
+escalation, the mark-complete link, next year's copy). `sandbox/e2e-training.mjs` walks training bookings: a tool and trainer, new, non-member, member and under-18 trainees, signing, holds, payments matched after Givebutter's fee, the trainer's and trainee's email buttons, refunds, no-shows, unconfirmed sessions, closed days, free trainings, a group class, the masked lookup and a new waiver version. `sandbox/e2e-vote.mjs` runs a member vote from the officers' email links: notice, running for seats, floor nominations, opening at the meeting, the 30-day and full-member rules, the secret ballot, resending a ballot, counting with quorum, two-thirds and a tiebreak, GitHub tagging and posting (on a fake GitHub), a practice vote and the reminder schedule. `sandbox/e2e-filing.mjs` runs a yearly filing from the treasurer's email links: the start day, weekly reminders, uploads sorted by month, a reconciled month, marking a report none, All uploaded, the 990-N values and gross receipts, the board's escalation, the questions box, and both filings done. `sandbox/e2e-reconcile.mjs` reconciles a bank export with junk above the columns, a card export with the signs reversed, PayPal-style payments with fees, OFX, refused files, a person's decisions, and the PayPal account from the fake PayPal. `sandbox/e2e-requests.mjs` runs training requests: the Zone Boss and an appointed trainer, Thursday nights a day ahead and closed nights skipped, paying from the tab (short, then enough), on Venmo (matched by the note) and on Givebutter, a full night, a trainer taking a night's requests on Discord for everyone waiting, no trainer in time, moving to another night, a trainer dropping out and another taking over, a tab refund, too young, the open-night "Start a training now" card, and after the night trained (with shop orientation recorded and `qualified()`), not ready yet and no refund after it. `sandbox/e2e-spot.mjs` runs on-the-spot trainings: the trainer's link (only for a trainer trained on the tool), the refusals, a trainee saying no, three at most, someone new signing and paying, a member at the member price, the trainer recording it or saying it did not happen, and a request expiring. `sandbox/e2e-plaid.mjs` connects a bank on a fake Plaid, feeds its accounts, reads transactions into reconciling (matched, pending, taken back), handles the bank wanting the login again, and disconnects. `sandbox/e2e-security.mjs` disables the logins of an officer who loses the tag and a member whose membership ends (after a warning, and not when put right in time), deletes bank data past 7 years, and runs the yearly access review from its email to its done link. `sandbox/e2e-access.mjs` checks access requests stay hidden while off, then edits the Access services catalogue through its page (new, edit, refused input, delete), gives and takes a service through the fake provisioner (pause, resume, remove, a failure) and reads the log. `sandbox/e2e-authentik.mjs` runs the authentik provisioner against a fake authentik (`sandbox/mock-authentik.js`): the connection check, adding once, pause, resume and remove, finding someone again by the stored id, invitations for someone with no account (reused, then one carrying two groups, never logged, then signing up), `cgw-admin`/`cgw-board` and unlisted groups refused before any call, authentik's 403, a retryable 503, a refused token, the member card's Access tab, and the keys' rotate-by dates and weekly reminders. `sandbox/e2e-access-requests.mjs` asks for access through the request page (a link only to a member card, the same answer for any email, the limits), approves by email link (opening decides nothing), with two approvals, by an administrator and on Discord, rejects with a reason, refuses deciding your own request and a lapsed member asking, withdraws, retries a grant that failed, imports a group's members, and runs the nightly check: dry run, warn, renew in time, the circuit breaker, pause, resume on renewal, removal after 90 days, a stale sync, and automatic and role services. `sandbox/e2e-givebutter-bank.mjs` enters Givebutter payments on a bank account: dues linked to the member and subscription, a fee the payer covered, a donation, a training fee and a tab top-up on their accounts, no double entries from the webhook and the sync, an entry typed in by hand used instead of a new one, the catch-up (preview, claiming older entries, entering what was missed), a Givebutter export that only ticks them off, a refund and a partial refund, and the daily Givebutter reconciling (payments, the refund and typed-in interest; a payout into the wallet is not a line). CI also checks that the staff pages render
 and runs a signup through the real website.
 
 ## Training
 
-Tools that need training before solo use, who trains them and when, the people booked,
-and every training recorded. People book and pay on the website's **/training/book/**
-page (ColumbiaGadgetWorks/website); everything is kept here.
+Tools that need training before solo use, who trains them, the people booked, and every
+training recorded. Trained means allowed to use the tool alone, nothing more. People
+request a training night and pay on the website's **/training/book/** page
+(ColumbiaGadgetWorks/website); everything is kept here.
+
+### Training requests (0.42)
+
+Trainings happen on open night, Thursdays at 18:00 (settings **Training night** and
+**Training night starts at**), never on a closed day.
+
+1. **Who trains.** The Boss of a tool's zone (the `<zone>-boss` tag) trains on its tools,
+   and appoints other trainers on Members, Onboarding, **Trainers** (the President where a
+   zone has no Boss; anyone who edits the training catalog too). A trainer must be a
+   current member trained on the tool, unless nobody is trained on it yet. Weekly times
+   from before 0.42 still count, and their bookings keep their date.
+2. **Request.** On the website the trainee picks the tool and a Thursday, at least a day
+   ahead (**Requests close**), and pays: members from their **member tab** (at once; a tab
+   that is short says so, with the top-up link), on **Venmo** (the note must carry the
+   request number, TR-0123; the place is held for **Seat held for a Venmo payment**) or on
+   **Givebutter**. Members pay half. The tool's **Youngest trainee** applies. They are told
+   the request is being reviewed for availability.
+3. **Trainers are asked.** Every trainer of the tool gets a card in **#training** (setting
+   **Training channel ID**) in their own thread, with **I'll be there** and **I can't**, or
+   an email with a link when Discord cannot reach them. The card lists everyone waiting for
+   that tool that night (up to the tool's seats) and flags anyone with no shop orientation.
+4. **Taken.** The first trainer to press **I'll be there** trains all of them; the other
+   cards close and everyone is told. A trainer runs one tool a night; anyone asking later
+   for that tool and night joins that trainer straight away.
+5. **Not taken.** If no trainer takes it within a day (**A trainer must take a request
+   within**), or by noon on the day for a late request (**Late requests: taken by**), it is
+   cancelled and the trainee picks a new night or a refund.
+6. **Trainer drops out.** More than a day ahead (**A trainer who drops out more than**), the
+   people go back to waiting and the other trainers are asked; closer than that, it is
+   cancelled with a new night or a refund. A closed open night cancels the same way.
+7. **Trainee changes their mind.** Any time before the night: another night, or a refund
+   (straight back on the tab for a tab payment; the treasurer otherwise).
+8. **After the night**, the trainer answers **trained**, **came, not ready yet** (another
+   night, free), **did not show up** (one free new night, no refund) or **other**.
+   Someone with no shop orientation gets it from their trainer first, and it is recorded
+   with their first tool training (tool **Shop orientation**, free, never requested on its
+   own). Members from before 0.42 count as oriented.
+9. **On the spot.** At 17:00 on a training night (**Open-night cards at**) each trainer gets
+   a **Start a training now** card per tool; pressing it asks for the trainee's email and
+   sends them the on-the-spot request (say yes, sign, pay). A new card follows each press.
+
+Members, Onboarding, **Training matrix** shows who is trained on what (current members, or
+everyone ever trained), by zone, and downloads as CSV. `OnboardingTraining::qualified($who,
+$toolRef)` answers whether someone may use a tool alone, for other parts of the system.
 
 ### Tools, trainers and times
 
@@ -1340,6 +1385,23 @@ token for votes) with the day it was put in and a **Rotate by** date. Saving a n
 (rotate by a year later); the date can be changed there, and an empty date means no reminder.
 From 14 days before the date the daily job emails the security owner, once a week, until a new
 key is saved. Keys put in before 0.39 show "not noted" until replaced or given a date.
+
+### Updating to 0.42
+
+Back up the database first. Update the module from the setup page. The update adds the
+trainer appointments table and new tool and booking columns, then:
+
+- adds the tools that were missing (laser cutter, CNC router, table saw, mill, lathe,
+  welding, metal melting furnace, kiln) and **Shop orientation**, with the agreed fees,
+  seats and ages; the 3D printers become $10 with 5 seats, 16 and up;
+- turns each weekly training time into a trainer appointment for that tool;
+- records shop orientation for every current member.
+
+Then: set **Training channel ID** (#training) and **Venmo username** under Training
+bookings, check each tool's zone on **Training tools** (the kiln is under Crafting, the CNC
+router under Digital Fab), and have each Zone Boss appoint their trainers on **Trainers**.
+Turn the website's training page back on (`trainingPaused = false` in its hugo.toml) once
+this is live.
 
 ### Updating to 0.40.1
 

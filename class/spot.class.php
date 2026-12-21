@@ -43,12 +43,14 @@ class OnboardingSpots
 			return array();
 		}
 		$out = array();
-		foreach ($this->bk->schedule()->slots(0, true) as $s) {
-			if ((int) $s->fk_adherent != (int) $m->rowid || isset($out[(int) $s->fk_tool])) {
+		foreach ($this->bk->schedule()->tools(true) as $tool) {
+			if ($tool->ref === OnboardingSchedule::ORIENTATION) {
 				continue;
 			}
-			$tool = $this->bk->schedule()->tool((int) $s->fk_tool);
-			if ($tool && $tool->active && $this->bk->schedule()->isTrainedOn((int) $m->rowid, $tool)) {
+			$all = $this->bk->schedule()->trainers($tool);
+			$t = isset($all[(int) $m->rowid]) ? $all[(int) $m->rowid] : null;
+			// A weekly time alone (the old way) still needs a training on the tool, as before.
+			if ($t && ($t->how != 'weekly time' || $this->bk->schedule()->isTrainedOn((int) $m->rowid, $tool))) {
 				$out[(int) $tool->rowid] = $tool;
 			}
 		}

@@ -275,7 +275,7 @@ tick('bookings', String(end1 + 1));
 assert.ok(await heard(trainerEmail, `How did the ${toolName} training go?`));
 const how = await asks(`How did the ${toolName} training go?`);
 assert.ok(how.length >= 1, 'asked on Discord too');
-assert.deepEqual(how[0].card.buttons.map((b) => b.action), ['trained', 'noshow', 'other']);
+assert.deepEqual(how[0].card.buttons.map((b) => b.action), ['trained', 'notyet', 'noshow', 'other']);
 const afterCount = async () => (await subjects(trainerEmail)).filter((s) => s.includes('How did the')).length;
 const n0 = await afterCount();
 tick('bookings', String(end1 + 5));

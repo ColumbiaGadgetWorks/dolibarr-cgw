@@ -89,7 +89,7 @@ class OnboardingSchedule
 		if (!preg_match('/^[a-z0-9][a-z0-9-]*$/', $ref)) {
 			return array('ok' => false, 'error' => 'The id must be lowercase letters, digits and dashes, for example 3d-printers.');
 		}
-		if ($label === '' || $zone === '') {
+		if ($label === '' || ($zone === '' && $ref !== self::ORIENTATION)) {
 			return array('ok' => false, 'error' => 'A tool needs a name and a zone.');
 		}
 		$same = $this->toolByRef($ref);
@@ -114,6 +114,13 @@ class OnboardingSchedule
 			'bookable' => empty($in['bookable']) ? 0 : 1,
 			'active' => isset($in['active']) && empty($in['active']) ? 0 : 1,
 		);
+		// Left as they are when not given (older forms and scripts).
+		if (isset($in['min_age']) || !$id) {
+			$cols['min_age'] = max(0, min(99, (int) $get('min_age', 3)));
+		}
+		if (isset($in['gate']) || !$id) {
+			$cols['gate'] = isset($in['gate']) && empty($in['gate']) ? 0 : 1;
+		}
 		$table = $this->db->prefix().'onboarding_tool';
 		if ($id > 0) {
 			$set = array();
@@ -252,8 +259,212 @@ class OnboardingSchedule
 		return $res && (int) $this->db->fetch_object($res)->n > 0;
 	}
 
+	// ---------------------------------------------------------------- who trains
+
+	/** The tool that stands for shop orientation: free, needed before any other training. */
+	const ORIENTATION = 'orientation';
+
 	/**
-	 * The "Trainer: <tool>" tag goes on exactly the members with a time on the tool.
+	 * @return object|null The shop orientation tool, when it is set up and in use
+	 */
+	public function orientationTool()
+	{
+		$t = $this->toolByRef(self::ORIENTATION);
+		return $t && $t->active ? $t : null;
+	}
+
+	/**
+	 * @param string $zone Zone name
+	 * @return object[] Current members holding the zone's Boss tag ("<zone>-boss")
+	 */
+	public function zoneBosses($zone)
+	{
+		if (trim((string) $zone) === '') {
+			return array();
+		}
+		dol_include_once('/onboarding/class/purchase.class.php');
+		$pu = new OnboardingPurchase($this->db, $this->svc);
+		return $pu->roleMembers(array(OnboardingPurchase::bossRole($zone)));
+	}
+
+	/**
+	 * @param int $toolId Tool, 0 for every tool
+	 * @return object[] Trainers appointed and not removed, with their names
+	 */
+	public function appointments($toolId = 0)
+	{
+		global $conf;
+		$p = $this->db->prefix();
+		$sql = "SELECT x.*, a.firstname, a.lastname, a.email, a.statut FROM ".$p."onboarding_trainer_auth AS x LEFT JOIN ".$p."adherent AS a ON a.rowid = x.fk_adherent WHERE x.entity = ".((int) $conf->entity)." AND x.revoked_at IS NULL";
+		if ($toolId > 0) {
+			$sql .= " AND x.fk_tool = ".((int) $toolId);
+		}
+		$res = $this->db->query($sql." ORDER BY a.firstname, a.lastname");
+		$out = array();
+		while ($res && ($o = $this->db->fetch_object($res))) {
+			$out[] = $o;
+		}
+		return $out;
+	}
+
+	/**
+	 * Who may train on a tool now: current members appointed to it by the Zone
+	 * Boss, the Boss of its zone, and anyone who still has a weekly time on it.
+	 * Shop orientation: every trainer of every tool.
+	 *
+	 * @param object|null $tool Tool
+	 * @return array<int,object> Member id => {rowid, firstname, lastname, email, how}
+	 */
+	public function trainers($tool)
+	{
+		$out = array();
+		if (!$tool) {
+			return $out;
+		}
+		if ($tool->ref === self::ORIENTATION) {
+			foreach ($this->tools(true) as $t) {
+				if ($t->ref !== self::ORIENTATION) {
+					$out += $this->trainers($t);
+				}
+			}
+			return $out;
+		}
+		$add = function ($id, $o, $how) use (&$out) {
+			if ($id <= 0 || isset($out[$id])) {
+				return;
+			}
+			$out[$id] = (object) array('rowid' => $id, 'firstname' => (string) $o->firstname, 'lastname' => (string) $o->lastname, 'email' => (string) $o->email, 'how' => $how);
+		};
+		foreach ($this->zoneBosses((string) $tool->zone) as $o) {
+			$add((int) $o->rowid, $o, 'Zone Boss');
+		}
+		foreach ($this->appointments((int) $tool->rowid) as $o) {
+			if ((int) $o->statut == Adherent::STATUS_VALIDATED) {
+				$add((int) $o->fk_adherent, $o, 'appointed');
+			}
+		}
+		foreach ($this->slots((int) $tool->rowid) as $o) {
+			if ((int) $o->statut == Adherent::STATUS_VALIDATED) {
+				$add((int) $o->fk_adherent, $o, 'weekly time');
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * @param int $memberId Member
+	 * @param object $tool Tool
+	 * @return bool They may train on it now
+	 */
+	public function isTrainer($memberId, $tool)
+	{
+		$all = $this->trainers($tool);
+		return isset($all[(int) $memberId]);
+	}
+
+	/**
+	 * May this Dolibarr user appoint trainers on this tool: an admin, someone who edits the
+	 * training catalog, the President, or the Boss of the tool's zone (through their linked member card).
+	 *
+	 * @param User $u Dolibarr user
+	 * @param object $tool Tool
+	 * @return bool
+	 */
+	public function mayAppoint($u, $tool)
+	{
+		if (!empty($u->admin) || (is_object($u) && method_exists($u, 'hasRight') && $u->hasRight('onboarding', 'training', 'tools'))) {
+			return true;
+		}
+		$memberId = (int) (isset($u->fk_member) ? $u->fk_member : 0);
+		if ($memberId <= 0 || !$tool) {
+			return false;
+		}
+		dol_include_once('/onboarding/class/purchase.class.php');
+		$pu = new OnboardingPurchase($this->db, $this->svc);
+		$roles = array('president');
+		if ((string) $tool->zone !== '') {
+			$roles[] = OnboardingPurchase::bossRole($tool->zone);
+		}
+		foreach ($pu->roleMembers($roles) as $o) {
+			if ((int) $o->rowid === $memberId) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * The Zone Boss appoints a trainer. They must be a current member trained on
+	 * the tool themselves, unless nobody is trained on it yet.
+	 *
+	 * @param int $toolId Tool
+	 * @param int $memberId Member
+	 * @param string $byName Who appointed them, for the record
+	 * @param User|null $by Dolibarr user, for the catalog log
+	 * @return array{ok:bool,error?:string}
+	 */
+	public function appoint($toolId, $memberId, $byName, $by = null)
+	{
+		global $conf;
+		$tool = $this->tool($toolId);
+		$adh = new Adherent($this->db);
+		if (!$tool || $memberId <= 0 || $adh->fetch($memberId) <= 0) {
+			return array('ok' => false, 'error' => 'Pick a tool and a member.');
+		}
+		if ((int) $adh->statut != Adherent::STATUS_VALIDATED) {
+			return array('ok' => false, 'error' => 'A trainer must be a current member.');
+		}
+		$name = trim($adh->firstname.' '.$adh->lastname);
+		foreach ($this->appointments($toolId) as $o) {
+			if ((int) $o->fk_adherent == $memberId) {
+				return array('ok' => false, 'error' => $name.' is already a trainer on the '.$tool->label.'.');
+			}
+		}
+		if ($tool->ref !== self::ORIENTATION) {
+			$anyone = $this->db->query("SELECT COUNT(*) AS n FROM ".$this->db->prefix()."onboarding_training WHERE entity = ".((int) $conf->entity)." AND status = 'recorded' AND (fk_tool = ".((int) $toolId)." OR tool = '".$this->db->escape($tool->label)."')");
+			if ($anyone && (int) $this->db->fetch_object($anyone)->n > 0 && !$this->isTrainedOn($memberId, $tool)) {
+				return array('ok' => false, 'error' => $name.' is not trained on the '.$tool->label.' yet. Record their training first.');
+			}
+		}
+		$ok = OnboardingSql::insert($this->db, 'onboarding_trainer_auth', array(
+			'entity' => (int) $conf->entity,
+			'fk_tool' => (int) $toolId,
+			'fk_adherent' => (int) $memberId,
+			'granted_by' => dol_trunc($byName, 255, 'right', 'UTF-8', 1),
+			'granted_at' => $this->db->idate(OnboardingService::now()),
+		));
+		if (!$ok) {
+			return array('ok' => false, 'error' => $this->db->lasterror());
+		}
+		$this->syncTrainerTags($toolId);
+		$this->changed('Appointed '.$name.' as a trainer on the '.$tool->label, $by);
+		return array('ok' => true);
+	}
+
+	/**
+	 * Remove an appointed trainer. Trainings they already confirmed keep them.
+	 *
+	 * @param int $authId Appointment
+	 * @param string $byName Who removed them
+	 * @param User|null $by Dolibarr user, for the catalog log
+	 * @return bool
+	 */
+	public function unappoint($authId, $byName, $by = null)
+	{
+		$res = $this->db->query("SELECT x.fk_tool, a.firstname, a.lastname FROM ".$this->db->prefix()."onboarding_trainer_auth AS x LEFT JOIN ".$this->db->prefix()."adherent AS a ON a.rowid = x.fk_adherent WHERE x.rowid = ".((int) $authId)." AND x.revoked_at IS NULL");
+		$o = $res ? $this->db->fetch_object($res) : null;
+		if (!$o) {
+			return false;
+		}
+		$this->db->query("UPDATE ".$this->db->prefix()."onboarding_trainer_auth SET revoked_at = '".$this->db->idate(OnboardingService::now())."', revoked_by = '".$this->db->escape(dol_trunc($byName, 255, 'right', 'UTF-8', 1))."' WHERE rowid = ".((int) $authId));
+		$this->syncTrainerTags((int) $o->fk_tool);
+		$tool = $this->tool((int) $o->fk_tool);
+		$this->changed('Removed '.trim($o->firstname.' '.$o->lastname).' as a trainer'.($tool ? ' on the '.$tool->label : ''), $by);
+		return true;
+	}
+
+	/**
+	 * The "Trainer: <tool>" tag goes on exactly the members who may train on the tool.
 	 *
 	 * @param int $toolId Tool
 	 * @return void
@@ -270,8 +481,8 @@ class OnboardingSchedule
 		}
 		$want = array();
 		if ($tool->active) {
-			foreach ($this->slots($toolId) as $s) {
-				$want[(int) $s->fk_adherent] = true;
+			foreach ($this->trainers($tool) as $id => $o) {
+				$want[(int) $id] = true;
 			}
 		}
 		$res = $this->db->query("SELECT fk_member FROM ".$this->db->prefix()."categorie_member WHERE fk_categorie = ".((int) $tag->id));
@@ -510,6 +721,9 @@ class OnboardingSchedule
 		$zones = array();
 		$now = OnboardingService::now();
 		foreach ($this->tools(true) as $t) {
+			if ($t->ref === self::ORIENTATION) {
+				continue; // Not booked on its own: the trainer gives it before someone's first tool training.
+			}
 			$zones[$t->zone] = true;
 			$slots = array();
 			foreach ($this->slots((int) $t->rowid) as $s) {
@@ -538,7 +752,10 @@ class OnboardingSchedule
 				'covers' => (string) $t->covers,
 				'wiki' => (string) $t->wiki_url,
 				'page' => (string) $t->page_url,
-				'bookable' => (bool) $t->bookable && count($slots) > 0,
+				'bookable' => (bool) $t->bookable && (count($slots) > 0 || count($this->trainers($t)) > 0),
+				'requests' => (bool) $t->bookable && count($this->trainers($t)) > 0,
+				'gate' => (bool) $t->gate,
+				'min_age' => (int) $t->min_age,
 				'slots' => $slots,
 			);
 		}
@@ -553,6 +770,13 @@ class OnboardingSchedule
 			'zones' => array_keys($zones),
 			'tools' => $tools,
 			'closed' => $closed,
+			'night' => array(
+				'weekday' => self::requestWeekday(),
+				'day' => OnboardingBooking::WEEKDAYS[self::requestWeekday()],
+				'time' => self::requestTime(),
+				'min_hours' => (float) OnboardingBooking::num('TRAINING_REQUEST_MIN_HOURS', 24),
+				'confirm_hours' => (float) OnboardingBooking::num('TRAINING_REQUEST_CONFIRM_HOURS', 24),
+			),
 		);
 	}
 
@@ -736,6 +960,116 @@ class OnboardingSchedule
 	{
 		foreach ($this->available($toolId, $exceptBooking) as $a) {
 			if ($a['slot'] == (int) $slotId && $a['ts'] == (int) $start) {
+				return $a;
+			}
+		}
+		return null;
+	}
+
+	// ---------------------------------------------------------------- training nights (requests)
+
+	/**
+	 * @return int The weekday trainings are requested for: 1 Monday .. 7 Sunday (Thursday)
+	 */
+	public static function requestWeekday()
+	{
+		$d = (int) OnboardingBooking::num('TRAINING_WEEKDAY', 4);
+		return $d >= 1 && $d <= 7 ? $d : 4;
+	}
+
+	/**
+	 * @return string The time trainings start on that day, HH:MM (18:00, open night)
+	 */
+	public static function requestTime()
+	{
+		$t = trim(getDolGlobalString('ONBOARDING_TRAINING_TIME', '18:00'));
+		return preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $t) ? $t : '18:00';
+	}
+
+	/**
+	 * Seats taken on a tool's training on one night, whoever trains it: waiting
+	 * for a trainer, confirmed, or being paid for now.
+	 *
+	 * @param int $toolId Tool
+	 * @param int $start Training night start
+	 * @param int $exceptBooking A booking not to count (the one being moved)
+	 * @return int
+	 */
+	public function seatsUsed($toolId, $start, $exceptBooking = 0)
+	{
+		global $conf;
+		$now = OnboardingService::now();
+		$sql = "SELECT COUNT(*) AS n FROM ".$this->db->prefix()."onboarding_booking WHERE entity = ".((int) $conf->entity)." AND fk_tool = ".((int) $toolId)." AND session_start = '".$this->db->idate($start)."' AND fk_class IS NULL";
+		$sql .= " AND (status IN ('paid', 'confirmed') OR (status = 'held' AND hold_until > '".$this->db->idate($now)."'))";
+		if ($exceptBooking) {
+			$sql .= " AND rowid <> ".((int) $exceptBooking);
+		}
+		$res = $this->db->query($sql);
+		return $res ? (int) $this->db->fetch_object($res)->n : 0;
+	}
+
+	/**
+	 * The nights a training can be requested for: every Thursday (the setting)
+	 * at 18:00 from a day ahead to the booking horizon, less closed days and
+	 * nights the tool's seats are taken, for tools with at least one trainer.
+	 * Same shape as available(), with slot 0 and no trainer name.
+	 *
+	 * @param int $toolId Tool, 0 for all
+	 * @param int $exceptBooking Booking being moved (its own seat is free)
+	 * @return array<int,array<string,mixed>>
+	 */
+	public function requestDates($toolId = 0, $exceptBooking = 0)
+	{
+		$now = OnboardingService::now();
+		$from = $now + (int) round(OnboardingBooking::num('TRAINING_REQUEST_MIN_HOURS', 24) * 3600);
+		$to = $now + (int) round(OnboardingBooking::num('TRAINING_WEEKS_AHEAD', 6) * 7 * 86400);
+		$closed = $this->closedDays(OnboardingBooking::fmt($from, 'Y-m-d'), OnboardingBooking::fmt($to, 'Y-m-d'));
+		$night = (object) array('weekday' => self::requestWeekday(), 'start_time' => self::requestTime());
+		$starts = OnboardingBooking::occurrences($night, $from, $to);
+		$out = array();
+		foreach ($this->tools(true) as $tool) {
+			if (($toolId && (int) $tool->rowid != (int) $toolId) || !$tool->bookable || $tool->ref === self::ORIENTATION || !$this->trainers($tool)) {
+				continue;
+			}
+			$seats = max(1, (int) $tool->seats);
+			foreach ($starts as $start) {
+				if (isset($closed[OnboardingBooking::fmt($start, 'Y-m-d')])) {
+					continue;
+				}
+				$used = $this->seatsUsed((int) $tool->rowid, $start, $exceptBooking);
+				if ($used >= $seats) {
+					continue;
+				}
+				$out[] = array(
+					'tool' => (string) $tool->ref,
+					'tool_name' => (string) $tool->label,
+					'slot' => 0,
+					'trainer' => '',
+					'start' => gmdate('Y-m-d\TH:i:s\Z', $start),
+					'ts' => $start,
+					'label' => OnboardingBooking::fmt($start),
+					'minutes' => (int) $tool->minutes,
+					'seats_left' => $seats - $used,
+					'seats' => $seats,
+				);
+			}
+		}
+		usort($out, function ($a, $b) {
+			return $a['ts'] - $b['ts'];
+		});
+		return $out;
+	}
+
+	/**
+	 * @param int $toolId Tool
+	 * @param int $start Start asked for
+	 * @param int $exceptBooking Booking being moved
+	 * @return array<string,mixed>|null That night, if it can still be requested
+	 */
+	public function findRequestDate($toolId, $start, $exceptBooking = 0)
+	{
+		foreach ($this->requestDates($toolId, $exceptBooking) as $a) {
+			if ($a['ts'] == (int) $start) {
 				return $a;
 			}
 		}

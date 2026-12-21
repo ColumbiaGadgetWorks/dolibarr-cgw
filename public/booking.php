@@ -200,6 +200,34 @@ if ($classId > 0) {
 	onboarding_booking_page('Who was trained?', $facts.'<p>Untick anyone who left early or did not finish. Everyone ticked is recorded as trained.</p>'.onboarding_booking_form($hidden, 'finish', 'Confirm the list', $boxes));
 }
 
+// ---------------------------------------------------------------- a trainer takes a night's requests (email link)
+$claimId = (int) GETPOST('q', 'int');
+$claimBy = (int) GETPOST('m', 'int');
+if ($claimId > 0) {
+	$b = $bk->booking($claimId);
+	if (!$b || $claimBy <= 0 || !hash_equals($bk->sign('claim:'.$claimId.':'.$claimBy), (string) $key)) {
+		onboarding_booking_page('Link not valid', '<p>This link is not valid. Reply to the email it came in and we will sort it out.</p>', 403);
+	}
+	$facts = '<div class="facts"><strong>'.dol_escape_htmltag($b->tool).'</strong> training request<br>'.dol_escape_htmltag(OnboardingBooking::fmt($db->jdate($b->session_start))).'</div>';
+	if ($post && $do == 'claim') {
+		$r = $bk->claim($b, $claimBy);
+		onboarding_booking_page($r['ok'] ? 'Done' : 'Not done', $facts.'<p class="'.($r['ok'] ? 'ok' : 'err').'">'.dol_escape_htmltag($r['text']).'</p>', $r['ok'] ? 200 : 409);
+	}
+	$open = $b->status == 'paid' && !(int) $b->fk_trainer && $now < $db->jdate($b->session_start);
+	if (!$open) {
+		$by = $b->status == 'confirmed' ? trim($b->trainer_first.' '.$b->trainer_last) : '';
+		onboarding_booking_page('Already settled', $facts.'<p>'.($by !== '' ? dol_escape_htmltag($by).' took it.' : 'This request needs nothing from you now.').'</p>');
+	}
+	$names = '';
+	foreach ($bk->waitingGroup($b) as $o) {
+		$names .= '<li>'.dol_escape_htmltag(OnboardingBooking::shortName($o->firstname, $o->lastname)).'</li>';
+	}
+	$html = $facts.'<p>Waiting for a trainer:</p><ul>'.$names.'</ul>';
+	$html .= onboarding_booking_form(array('q' => (string) $claimId, 'm' => (string) $claimBy, 'k' => $key), 'claim', 'I\'ll be there');
+	$html .= '<p class="meta">The first trainer to say yes takes it. Nothing to do if you can\'t.</p>';
+	onboarding_booking_page('Can you train them?', $html);
+}
+
 // ---------------------------------------------------------------- one booking
 $id = (int) GETPOST('b', 'int');
 $who = GETPOST('w', 'aZ09');
@@ -212,7 +240,7 @@ $start = $db->jdate($b->session_start);
 $end = $start + 60 * (int) $b->minutes;
 $label = OnboardingBooking::STATUS_LABELS[$b->status];
 $facts = '<div class="facts"><strong>'.dol_escape_htmltag($b->tool).'</strong> training ('.dol_escape_htmltag($b->ref).')<br>';
-$facts .= ($start ? dol_escape_htmltag(OnboardingBooking::fmt($start)).' with '.dol_escape_htmltag($b->trainer_first) : 'No date yet').'<br>';
+$facts .= ($start ? dol_escape_htmltag(OnboardingBooking::fmt($start)).((int) $b->fk_trainer ? ' with '.dol_escape_htmltag($b->trainer_first) : ' (waiting for a trainer to confirm)') : 'No date yet').'<br>';
 $facts .= ($who == 'trainer' ? 'Trainee: '.dol_escape_htmltag(OnboardingBooking::shortName($b->firstname, $b->lastname)).'<br>' : '');
 $facts .= '<span class="meta">'.dol_escape_htmltag($label).'</span></div>';
 $comment = '<label>Comment<textarea name="comment" maxlength="2000"></textarea></label>';
@@ -257,11 +285,15 @@ if ($who == 'trainer') {
 			$bk->confirm($b);
 			$message(array('ok' => true), 'Thank you. The session is confirmed; you will get a reminder on the day.');
 		}
+		if ($do == 'cant' && $before && in_array($b->status, array('paid', 'confirmed'), true) && $b->source == 'request') {
+			$r = $bk->requestTrainerLeaves($b);
+			$message(array('ok' => true), $r['released'] ? 'Thank you for saying so. The other trainers have been asked to take it, and the trainees were told.' : 'Thank you for saying so. It is less than a day away, so it is cancelled: '.$r['n'].' trainee'.($r['n'] == 1 ? ' was' : 's were').' emailed to pick a new date or ask for a refund.');
+		}
 		if ($do == 'cant' && $before && in_array($b->status, array('paid', 'confirmed'), true)) {
 			$n = $bk->trainerCant($b, 'trainer');
 			$message(array('ok' => true), 'Thank you for saying so. '.$n.' trainee'.($n == 1 ? ' was' : 's were').' emailed to reschedule, ask for a refund, or tell us something else; you were copied, and you can reply to talk to them.');
 		}
-		if (in_array($do, array('trained', 'noshow', 'other'), true)) {
+		if (in_array($do, array('trained', 'notyet', 'noshow', 'other'), true)) {
 			$message($bk->answer($b, $do, GETPOST('comment', 'restricthtml')), '');
 		}
 		$message(array('ok' => false, 'error' => 'This booking has moved on since the email was sent ('.$label.'). Nothing changed.'), '');
@@ -277,8 +309,9 @@ if ($who == 'trainer') {
 		$n = OnboardingBooking::shortName($b->firstname, $b->lastname);
 		$html = $facts.'<h2>How did it go?</h2>';
 		$html .= onboarding_booking_form($hidden, 'trained', $n.' showed up, and I performed the training');
+		$html .= onboarding_booking_form($hidden, 'notyet', $n.' came, but is not ready to use it alone yet (another night, free)', '', 'alt');
 		$html .= onboarding_booking_form($hidden, 'noshow', $n.' did not show up, do not mark them as trained', '', 'alt');
-		$html .= '<h2>Other</h2><p>Partly trained, needs another session, anything else: your comment goes to the secretary.</p>';
+		$html .= '<h2>Other</h2><p>Anything else: your comment goes to the secretary.</p>';
 		$html .= onboarding_booking_form($hidden, 'other', 'Send to the secretary', $comment, 'alt');
 		onboarding_booking_page('How did the training go?', $html);
 	}
@@ -286,8 +319,9 @@ if ($who == 'trainer') {
 }
 
 // The trainee.
-$cancelBy = $start - (int) round(OnboardingBooking::num('TRAINING_CANCEL_HOURS', 2) * 3600);
-$freeRebook = $b->status == 'needs_new_date' && (int) $b->no_shows > (int) $b->rebooks;
+// A request can be cancelled or moved up to the start; a booking with a trainer picked, up to the setting.
+$cancelBy = $b->source == 'request' ? $start : $start - (int) round(OnboardingBooking::num('TRAINING_CANCEL_HOURS', 2) * 3600);
+$freeRebook = $b->status == 'needs_new_date' && ((int) $b->no_shows > (int) $b->rebooks || $b->answer == 'notyet');
 $rebookUntil = $freeRebook && $b->answered_at ? $db->jdate($b->answered_at) + (int) round(OnboardingBooking::num('TRAINING_REBOOK_DAYS', 60) * 86400) : 0;
 $canChange = (in_array($b->status, array('paid', 'confirmed'), true) && $now < $cancelBy) || ($b->status == 'needs_new_date' && (!$rebookUntil || $now <= $rebookUntil));
 $noRefund = $freeRebook;
@@ -297,14 +331,16 @@ if ($post && $do == 'pick') {
 	if (!$canChange) {
 		$message(array('ok' => false, 'error' => 'This booking can no longer be moved here. Reply to your booking email.'), '');
 	}
-	$r = $bk->move($b, (int) GETPOST('slot', 'int'), (int) GETPOST('start', 'int'));
-	$message($r, 'Moved. A new confirmation is on its way to your inbox, and your trainer has been asked to confirm.');
+	$slotId = (int) GETPOST('slot', 'int');
+	$r = $bk->move($b, $slotId, (int) GETPOST('start', 'int'));
+	$message($r, $slotId > 0 ? 'Moved. A new confirmation is on its way to your inbox, and your trainer has been asked to confirm.' : 'Moved. The trainers have been asked; you get an email as soon as one confirms.');
 }
 if ($post && $do == 'refund') {
 	if (!$canChange || $noRefund) {
 		$message(array('ok' => false, 'error' => $noRefund ? 'After a missed training the fee is not refunded, but you can pick a new date.' : 'It is too late to cancel online. Reply to your booking email.'), '');
 	}
-	$message($bk->requestRefund($b, GETPOST('comment', 'restricthtml')), 'Cancelled. The treasurer has been asked to refund you, and you will get an email when it is done.');
+	$r = $bk->requestRefund($b, GETPOST('comment', 'restricthtml'));
+	$message($r, !empty($r['tab']) ? 'Cancelled. The fee is back on your member tab.' : 'Cancelled. The treasurer has been asked to refund you, and you will get an email when it is done.');
 }
 if ($post && ($do == 'other' || $do == 'no_trainer')) {
 	if (in_array($b->status, array('trained', 'no_show', 'refunded', 'cancelled', 'expired', 'refund_requested'), true)) {
@@ -340,10 +376,17 @@ if ($action == 'other') {
 	onboarding_booking_page('Tell us what you need', $html);
 }
 
-$slots = $bk->schedule()->available((int) $b->fk_tool, (int) $b->rowid);
+// Training nights (a trainer confirms later), and for a booking made with a trainer picked, that trainer's other times.
+$slots = $bk->schedule()->requestDates((int) $b->fk_tool, (int) $b->rowid);
+if ($b->source != 'request') {
+	$slots = array_merge($slots, $bk->schedule()->available((int) $b->fk_tool, (int) $b->rowid));
+}
+usort($slots, function ($x, $y) {
+	return $x['ts'] - $y['ts'];
+});
 $list = '';
 foreach (array_slice($slots, 0, 20) as $s) {
-	$list .= '<li>'.onboarding_booking_form($hidden + array('slot' => (string) $s['slot'], 'start' => (string) $s['ts']), 'pick', $s['label'].' with '.$s['trainer'], '', 'alt').'</li>';
+	$list .= '<li>'.onboarding_booking_form($hidden + array('slot' => (string) $s['slot'], 'start' => (string) $s['ts']), 'pick', $s['label'].((int) $s['slot'] ? ' with '.$s['trainer'] : ' (a trainer confirms within a day)'), '', 'alt').'</li>';
 }
 $html .= '<h2>'.($b->status == 'needs_new_date' ? 'Pick a new date' : 'Move to another date').'</h2>';
 $html .= $list ? '<ul class="slots">'.$list.'</ul>' : '<p>No other times are open right now. Check again in a few days, or tell us below.</p>';

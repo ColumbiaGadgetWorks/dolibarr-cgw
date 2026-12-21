@@ -214,12 +214,24 @@ class OnboardingVenmo
 				return !(strpos($r['label'], self::TRANSFER_LABEL.' to ') === 0 && $rec->venmoTransfer($acc, $r['date'], $r['amount'], false));
 			}));
 			$done = 0;
+			// A payment whose note names a training booking (TR-0123) pays it.
+			$paidBookings = array();
+			if ($rows) {
+				dol_include_once('/onboarding/class/booking.class.php');
+				$bk = new OnboardingBooking($this->db, $this->svc);
+				foreach ($rows as $r) {
+					$got = $r['amount'] > 0 ? $bk->matchVenmo($r['label'], $r['amount'], $r['fee'], $r['ref'], $r['date']) : '';
+					if ($got !== '') {
+						$paidBookings[] = $got;
+					}
+				}
+			}
 			if ($rows) {
 				$rec->store($acc, $rows, array('source' => 'venmo', 'original' => 'Venmo, read from its emails', 'filename' => '', 'who' => 'Venmo emails'));
 				$done = $rec->match($acc, $user);
 			}
 			$left = $rec->openCount($acc);
-			$result = 'Venmo emails: '.count($rows).' new payments and transfers, '.$done.' entries reconciled'.($left ? ', '.$left.' to check' : '');
+			$result = 'Venmo emails: '.count($rows).' new payments and transfers, '.$done.' entries reconciled'.($left ? ', '.$left.' to check' : '').($paidBookings ? ', '.implode('; ', $paidBookings) : '');
 		}
 		if ($bad) {
 			$result .= ', '.$bad.' left out (not understood)';

@@ -46,6 +46,40 @@ class OnboardingMigrations
 		array('0.38.0', 'onboarding_gb_bank', 'fk_bank_refund', 'integer'),
 		array('0.38.0', 'onboarding_gb_bank', 'refunded_at', 'datetime'),
 		array('0.38.1', 'onboarding_vote_mail', 'tried_at', 'datetime'),
+		array('0.42.0', 'onboarding_tool', 'gate', 'integer DEFAULT 1 NOT NULL'),
+		array('0.42.0', 'onboarding_tool', 'min_age', 'integer DEFAULT 0 NOT NULL'),
+		array('0.42.0', 'onboarding_booking', 'asked_at', 'datetime'),
+		array('0.42.0', 'onboarding_booking', 'pay_method', 'varchar(12)'),
+	);
+
+	/**
+	 * Data added only when an existing database is upgraded, never on a fresh
+	 * install (a new makerspace sets up its own tools): the shop's training tools
+	 * and prices as decided on 2026-12-21, the trainers who already had a weekly
+	 * time, and shop orientation for everyone who was a member before it began.
+	 * Each skips what is already there, so running twice is safe.
+	 */
+	const UPGRADES = array(
+		array('0.42.0', 'tools'),
+		array('0.42.0', "UPDATE llx_onboarding_tool SET fee = 10, seats = 5, trainer_share = 0, gate = 1, min_age = 16 WHERE ref = '3d-printers'"),
+		array('0.42.0', "INSERT INTO llx_onboarding_trainer_auth (entity, fk_tool, fk_adherent, granted_by, granted_at) SELECT DISTINCT s.entity, s.fk_tool, s.fk_adherent, 'Weekly training time (before 0.42.0)', NOW() FROM llx_onboarding_trainer_slot AS s WHERE s.active = 1 AND NOT EXISTS (SELECT 1 FROM llx_onboarding_trainer_auth AS x WHERE x.fk_tool = s.fk_tool AND x.fk_adherent = s.fk_adherent AND x.revoked_at IS NULL)"),
+		array('0.42.0', "INSERT INTO llx_onboarding_training (entity, gb_transaction_id, email, firstname, lastname, fk_adherent, zone, tool, fk_tool, amount, amount_net, zone_amount, trainer_amount, transacted_at, status, source, free_reason, datec) SELECT a.entity, CONCAT('orientation-', a.rowid), LOWER(a.email), a.firstname, a.lastname, a.rowid, '', t.label, t.rowid, 0, 0, 0, 0, NOW(), 'recorded', 'free', 'Member before orientation began', NOW() FROM llx_adherent AS a JOIN llx_onboarding_tool AS t ON t.ref = 'orientation' AND t.entity = a.entity WHERE a.statut = 1 AND NOT EXISTS (SELECT 1 FROM llx_onboarding_training AS x WHERE x.fk_adherent = a.rowid AND x.fk_tool = t.rowid)"),
+	);
+
+	/**
+	 * The training tools added on upgrade: ref, label, zone, base fee (members
+	 * pay half), seats, youngest age. Trainers get no share for now.
+	 */
+	const TOOLS = array(
+		array('orientation', 'Shop orientation', '', 0, 10, 0),
+		array('laser-cutter', 'Laser cutter', 'Digital Fab', 20, 5, 16),
+		array('cnc-router', 'CNC router', 'Digital Fab', 20, 2, 18),
+		array('table-saw', 'Table saw', 'Woodworking', 20, 2, 18),
+		array('mill', 'Mill', 'Machining', 20, 2, 18),
+		array('lathe', 'Lathe', 'Machining', 20, 2, 18),
+		array('welding', 'Welding (flux core, TIG, stick)', 'Metalworking', 20, 2, 18),
+		array('metal-melting', 'Metal melting furnace', 'Metalworking', 10, 2, 18),
+		array('kiln', 'Kiln', 'Crafting', 20, 2, 18),
 	);
 
 	/**
@@ -69,6 +103,39 @@ class OnboardingMigrations
 	{
 		$res = $db->DDLDescTable($db->prefix().$table, $column);
 		return $res && $db->num_rows($res) > 0;
+	}
+
+	/**
+	 * Add the TOOLS that are not there yet, in every entity that has the module's
+	 * tables (entity 1 on a single-company Dolibarr).
+	 *
+	 * @param DoliDB $db Database handler
+	 * @return string[] Errors
+	 */
+	public static function addTools($db)
+	{
+		$p = $db->prefix();
+		$entities = array(1);
+		$res = $db->query("SELECT DISTINCT entity FROM ".$p."onboarding_tool");
+		while ($res && ($o = $db->fetch_object($res))) {
+			$entities[] = (int) $o->entity;
+		}
+		$errors = array();
+		foreach (array_unique($entities) as $entity) {
+			foreach (self::TOOLS as $t) {
+				list($ref, $label, $zone, $fee, $seats, $age) = $t;
+				$have = $db->query("SELECT rowid FROM ".$p."onboarding_tool WHERE entity = ".((int) $entity)." AND ref = '".$db->escape($ref)."'");
+				if ($have && $db->fetch_object($have)) {
+					continue;
+				}
+				$sql = "INSERT INTO ".$p."onboarding_tool (entity, ref, label, zone, fee, member_discount, trainer_share, seats, minutes, bookable, active, gate, min_age, datec)";
+				$sql .= " VALUES (".((int) $entity).", '".$db->escape($ref)."', '".$db->escape($label)."', '".$db->escape($zone)."', ".((float) $fee).", 50, 0, ".((int) $seats).", ".($ref == 'orientation' ? 30 : 60).", ".($ref == 'orientation' ? 0 : 1).", 1, ".($ref == 'orientation' ? 0 : 1).", ".((int) $age).", NOW())";
+				if (!$db->query($sql)) {
+					$errors[] = 'tool '.$ref.': '.$db->lasterror();
+				}
+			}
+		}
+		return $errors;
 	}
 
 	/**
@@ -102,6 +169,19 @@ class OnboardingMigrations
 			}
 			if (!$db->query(str_replace('llx_', $db->prefix(), $sql))) {
 				$errors[] = 'fix '.$since.': '.$db->lasterror();
+			}
+		}
+		if ($from !== '') {
+			foreach (self::UPGRADES as $up) {
+				list($since, $sql) = $up;
+				if (version_compare($from, $since, '>=')) {
+					continue;
+				}
+				if ($sql === 'tools') {
+					$errors = array_merge($errors, self::addTools($db));
+				} elseif (!$db->query(str_replace('llx_', $db->prefix(), $sql))) {
+					$errors[] = 'upgrade '.$since.': '.$db->lasterror();
+				}
 			}
 		}
 		if ($errors) {

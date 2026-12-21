@@ -1,0 +1,322 @@
+// End-to-end test of training requests against the sandbox stack: the Zone Boss
+// and appointed trainers, Thursday training nights, paying from the member tab,
+// on Venmo and on Givebutter, trainers taking a night's requests on Discord
+// (combined, one tool a night), no trainer in time, a trainer dropping out, the
+// trainee moving and cancelling, "not ready yet", shop orientation recorded with
+// the first training, the qualified() check and the open-night "Start a training
+// now" card.
+//
+//   node e2e-requests.mjs   (after e2e-spot.mjs, same stack)
+import { composeExec } from './lib.mjs';
+import { deflateSync, crc32 } from 'node:zlib';
+import assert from 'node:assert/strict';
+
+const DOLI = process.env.DOLI_URL || 'http://localhost:8080';
+const MOCK = process.env.MOCK_URL || 'http://localhost:8090';
+const MAIL = process.env.MAIL_URL || 'http://localhost:8025';
+const KEY = process.env.ONBOARDING_API_KEY || 'sandbox-key-sandbox-key-sandbox-key';
+const ts = Date.now();
+
+async function post(url, init) {
+  try {
+    return await fetch(url, init);
+  } catch (e) {
+    if (e.cause?.code !== 'UND_ERR_SOCKET') throw e;
+    return fetch(url, init);
+  }
+}
+async function api(action, body = {}) {
+  const r = await post(`${DOLI}/custom/onboarding/public/api.php?action=${action}`, { method: 'POST', headers: { 'content-type': 'application/json', 'X-Onboarding-Key': KEY }, body: JSON.stringify(body) });
+  const text = await r.text();
+  try { return { status: r.status, ...JSON.parse(text) }; } catch { throw new Error(`${action}: HTTP ${r.status}: ${text.slice(0, 600)}`); }
+}
+const tick = (...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim().split('\n').pop();
+const bk = (...args) => tick('booking', ...args);
+const show = (ref) => JSON.parse(bk('show', ref));
+const sql = (q) => composeExec(['db', 'mariadb', '-udolidbuser', '-pdolidbpass', 'dolidb', '-N', '-e', q], { encoding: 'utf8' }).trim();
+const mock = async (path, body = {}) => (await post(`${MOCK}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+const pay = (email, amount, fee = 0) => mock('/control/pay', { email, amount, fee, frequency: 'once', campaign: 'TRAINING', first_name: 'Pay', last_name: 'Er' });
+async function mails(addr) {
+  const r = await (await fetch(`${MAIL}/api/v1/search?query=${encodeURIComponent(`to:${addr}`)}&limit=200`)).json();
+  return r.messages || [];
+}
+const subjects = async (addr) => (await mails(addr)).map((m) => m.Subject);
+const heard = async (addr, text) => (await subjects(addr)).some((s) => s.includes(text));
+async function lastText(addr, includes) {
+  const m = (await mails(addr)).find((x) => x.Subject.includes(includes));
+  assert.ok(m, `no email to ${addr} with "${includes}": ${JSON.stringify(await subjects(addr))}`);
+  return (await (await fetch(`${MAIL}/api/v1/message/${m.ID}`)).json()).Text;
+}
+const local = (link) => link.replace(/^https?:\/\/[^/]+\/training\/link\//, `${DOLI}/custom/onboarding/public/booking.php`).replace(/^https?:\/\/[^/]+/, DOLI);
+const page = async (link) => (await fetch(local(link))).text();
+async function press(link, fields) {
+  const [url, query] = local(link).split('?');
+  const body = new URLSearchParams(query);
+  body.delete('a');
+  for (const [k, v] of Object.entries(fields)) body.set(k, v);
+  return (await fetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body })).text();
+}
+function png(size = 32) {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(size, 0); ihdr.writeUInt32BE(size, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const raw = Buffer.alloc((size * 3 + 1) * size);
+  for (let i = 0; i < raw.length; i++) raw[i] = i % (size * 3 + 1) === 0 ? 0 : Math.floor(Math.random() * 256);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]).toString('base64');
+}
+const step = (name) => console.log(`\n== ${name}`);
+const minutesUntil = (iso) => Math.round((Date.parse(iso) - Date.now()) / 60000);
+const docs = async () => (await api('docs')).docs;
+async function signAll(token, needs) {
+  const d = await docs();
+  for (const doc of needs) {
+    const r = await api('sign', { token, doc, name: 'Signer Person', version: d[doc].version, signature: png(48), ip: '203.0.113.7', birthdate: '1990-05-01' });
+    assert.equal(r.ok, true, JSON.stringify(r));
+  }
+}
+async function ready(email, first = 'Tess', last = 'Trainee') {
+  const t = await api('trainee', { email });
+  if (t.kind === 'new') assert.equal((await api('traineenew', { email, firstname: first, lastname: last, discord: '', ip: '203.0.113.7' })).ok, true);
+  const p = await api('trainee', { email });
+  if (p.needs.length) {
+    assert.equal((await api('signlink', { email })).sent, true);
+    const token = ((await lastText(email, 'Sign to book')).match(/#s=([a-f0-9]{48})/) || [])[1];
+    assert.ok(token, 'signing link in the email');
+    await signAll(token, p.needs);
+  }
+  return api('trainee', { email });
+}
+const discord = async (body) => (await post(`${MOCK}/control/discord`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})).json();
+const asks = async (title, userId) => (await discord()).calls.filter((c) => c.type === 'ask' && c.card.title.includes(title) && (!userId || c.person?.user_id === userId));
+const lastAsk = async (title, userId) => { const a = await asks(title, userId); assert.ok(a.length, `a "${title}" card for ${userId}`); return a[a.length - 1]; };
+const decide = (token, user, action, reason = '') => api('discorddecide', { token, user, action, reason });
+
+const saw = `e2e-saw-${ts}`;
+const sawName = `E2E saw ${ts}`;
+const bea = `bea-${ts}@example.test`;
+const tom = `tom-${ts}@example.test`;
+const mo = `rmo-${ts}@example.test`;
+const nina = `rnina-${ts}@example.test`;
+const pat = `rpat-${ts}@example.test`;
+const quinn = `rquinn-${ts}@example.test`;
+const kid = `rkid-${ts}@example.test`;
+const sam = `rsam-${ts}@example.test`;
+const BEA_ID = '666666666666666601';
+const TOM_ID = '666666666666666602';
+
+step('setup: a Woodworking Boss, a member to appoint, a saw, shop orientation, Discord');
+const beaId = Number(tick('purchase', 'member', bea, `CGW-B${ts % 1000}`, 'Bea', 'Boss'));
+tick('purchase', 'member', tom, `CGW-O${ts % 1000}`, 'Tom', 'Trainer');
+const moId = Number(tick('purchase', 'member', mo, `CGW-N${ts % 1000}`, 'Mo', 'Member'));
+tick('purchase', 'member', pat, `CGW-A${ts % 1000}`, 'Pat', 'Member');
+const quinnId = Number(tick('purchase', 'member', quinn, `CGW-Q${ts % 1000}`, 'Quinn', 'Member'));
+tick('purchase', 'member', kid, `CGW-K${ts % 1000}`, 'Kid', 'Member');
+tick('purchase', 'roletags');
+tick('purchase', 'tag', bea, 'woodworking-boss');
+assert.equal(JSON.parse(bk('tool', JSON.stringify({ ref: saw, label: sawName, zone: 'Woodworking', fee: 20, member_discount: 50, seats: 2, minutes: 60, min_age: 18, wiki_url: 'https://wiki.example.test/saw', bookable: 1, active: 1 }))).ok, true);
+assert.equal(JSON.parse(bk('tool', JSON.stringify({ ref: 'orientation', label: 'Shop orientation', zone: '', fee: 0, seats: 10, minutes: 30, gate: 0, bookable: 0, active: 1 }))).ok, true);
+await discord({ reset: true });
+tick('purchase', 'const', 'ONBOARDING_DISCORD_URL', 'http://givebutter:8090/api/discord/notify');
+tick('purchase', 'const', 'ONBOARDING_DISCORD_CHANNEL', '123456789012345678');
+tick('purchase', 'const', 'ONBOARDING_DISCORD_TRAINING_CHANNEL', '223456789012345678');
+tick('purchase', 'const', 'ONBOARDING_VENMO_HANDLE', '@CGW-Test');
+assert.equal(tick('discord', 'set', bea, 'discord_id', BEA_ID), 'ok');
+assert.equal(tick('discord', 'set', tom, 'discord_id', TOM_ID), 'ok');
+
+step('trainers: the Boss trains without being appointed; she appoints Tom');
+let trainers = JSON.parse(bk('trainers', saw));
+assert.deepEqual(trainers.map((t) => [t.email, t.how]), [[bea, 'Zone Boss']]);
+assert.equal(JSON.parse(bk('appoint', saw, tom)).ok, true, 'nobody is trained on it yet, so Tom need not be');
+assert.equal(JSON.parse(bk('appoint', saw, tom)).ok, false, 'not twice');
+trainers = JSON.parse(bk('trainers', saw));
+assert.deepEqual(trainers.map((t) => t.how).sort(), ['Zone Boss', 'appointed']);
+assert.equal(sql(`SELECT COUNT(*) FROM llx_categorie_member cm JOIN llx_categorie c ON c.rowid = cm.fk_categorie WHERE c.label = 'Trainer: ${sawName}'`), '2', 'both get the trainer tag');
+
+step('catalog and dates: requestable, Thursdays at 6 PM from a day ahead, closed days skipped');
+const cat = (await api('catalog', { have: 0 })).catalog;
+const entry = cat.tools.find((t) => t.id === saw);
+assert.equal(entry.requests, true);
+assert.equal(entry.min_age, 18);
+assert.equal(cat.night.weekday, 4);
+assert.ok(!cat.tools.some((t) => t.id === 'orientation'), 'orientation is not requested on its own');
+const dates = (await api('dates', { tool: saw })).dates;
+assert.ok(dates.length >= 4, `about six weeks of Thursdays: ${dates.length}`);
+for (const d of dates) {
+  assert.equal(d.slot, 0);
+  assert.ok(minutesUntil(d.start) >= 24 * 60, `a day ahead at least: ${d.start}`);
+  assert.match(d.label, /^Thursday .* 6:00 PM$/, d.label);
+}
+const far = dates.filter((d) => minutesUntil(d.start) > 49 * 60);
+const [A, B, C] = far;
+const startTs = (d) => String(Math.round(Date.parse(d.start) / 1000));
+// The shop's day (6 PM in Missouri is already the next day in UTC).
+const shopDay = (d) => new Date(Date.parse(d.start) - 6 * 3600e3).toISOString().slice(0, 10);
+bk('close', shopDay(C));
+assert.ok(!(await api('dates', { tool: saw })).dates.some((d) => d.start === C.start), 'a closed open night cannot be requested');
+const D = far[3];
+
+step('a member pays from their tab: too little first, then enough');
+await ready(mo, 'Mo', 'Member');
+let r = await api('book', { email: mo, tool: saw, slot: 0, start: A.start, pay: 'tab' });
+assert.equal(r.error, 'tab_short', JSON.stringify(r));
+assert.equal(r.amount, 10);
+tick('tab', 'adjust', String(moId), '15', 'Top-up for the test');
+r = await api('book', { email: mo, tool: saw, slot: 0, start: A.start, pay: 'tab' });
+assert.equal(r.ok, true, JSON.stringify(r));
+assert.equal(r.paid, true);
+assert.equal(r.balance, 5);
+const moRef = r.ref;
+let b = show(moRef);
+assert.equal(b.status, 'paid');
+assert.equal(b.source, 'request');
+assert.equal(b.pay_method, 'tab');
+assert.equal(b.fk_trainer, null);
+assert.ok(b.asked_at, 'trainers asked');
+assert.ok(await heard(mo, `Training request received: ${sawName}`));
+assert.match(await lastText(mo, 'Training request received'), /being reviewed for availability/);
+assert.equal((await asks('Training request', BEA_ID)).length, 1, 'Bea asked');
+assert.equal((await asks('Training request', TOM_ID)).length, 1, 'Tom asked');
+assert.equal((await lastAsk('Training request', TOM_ID)).channel, '223456789012345678', 'in #training');
+assert.match((await lastAsk('Training request', TOM_ID)).card.description, /needs shop orientation first/);
+assert.equal((await api('book', { email: mo, tool: saw, slot: 0, start: B.start, pay: 'tab' })).error, 'already');
+
+step('a non-member pays on Venmo; the payment names the request');
+await ready(nina, 'Nina', 'New');
+assert.equal((await api('book', { email: nina, tool: saw, slot: 0, start: A.start, pay: 'tab' })).error, 'tab_member');
+r = await api('book', { email: nina, tool: saw, slot: 0, start: A.start, pay: 'venmo' });
+assert.equal(r.ok, true, JSON.stringify(r));
+assert.equal(r.amount, 20);
+assert.equal(r.venmo, '@CGW-Test');
+assert.equal(r.note, r.ref);
+const ninaRef = r.ref;
+assert.equal(show(ninaRef).status, 'held');
+assert.equal(JSON.parse(bk('venmo', `For ${ninaRef.replace('-', ' ')} training - Payment from Nina New`, '19', '90000000001')), '', 'too little is not matched');
+assert.match(JSON.parse(bk('venmo', `${ninaRef} training - Payment from Nina New`, '20', '90000000002')), /paid/);
+assert.equal(show(ninaRef).status, 'paid');
+const tomCard = await lastAsk('Training request', TOM_ID);
+assert.match(tomCard.card.description, /2 people want/, 'the card is replaced with both of them');
+
+step('the night is full for this tool');
+await ready(pat, 'Pat', 'Member');
+assert.equal((await api('book', { email: pat, tool: saw, slot: 0, start: A.start, pay: 'givebutter' })).error, 'full');
+assert.ok(!(await api('dates', { tool: saw })).dates.some((d) => d.start === A.start), 'and no longer offered');
+
+step('Tom takes it: both are his, the Boss\'s card closes');
+assert.equal((await decide(tomCard.token, BEA_ID, 'confirm')).status, 403, 'only the person asked');
+r = await decide(tomCard.token, TOM_ID, 'confirm');
+assert.match(r.text, /You are their trainer: 2 people/, JSON.stringify(r));
+for (const ref of [moRef, ninaRef]) {
+  b = show(ref);
+  assert.equal(b.status, 'confirmed');
+  assert.equal(b.trainer_email, tom);
+}
+assert.ok(await heard(mo, `Confirmed: ${sawName} training with Tom`));
+assert.ok(await heard(nina, `Confirmed: ${sawName} training with Tom`));
+assert.ok((await discord()).calls.some((c) => c.type === 'close' && c.items.some((i) => /Taken by Tom/.test(i.text))), 'the other cards lose their buttons');
+const beaCard = await lastAsk('Training request', BEA_ID);
+assert.match((await decide(beaCard.token, BEA_ID, 'confirm')).text, /^Already settled/, 'too late for Bea');
+assert.equal(show(moRef).trainer_email, tom, 'still Tom\'s');
+
+step('a request on Givebutter; no trainer takes it within a day, so it is cancelled');
+r = await api('book', { email: pat, tool: saw, slot: 0, start: B.start, pay: 'givebutter' });
+assert.equal(r.ok, true, JSON.stringify(r));
+const patRef = r.ref;
+assert.match((await pay(pat, 10)).delivery.status, new RegExp(`booking ${patRef} paid`));
+assert.equal(show(patRef).status, 'paid');
+tick('bookings', String(25 * 60));
+assert.equal(show(patRef).status, 'needs_new_date');
+assert.match(await lastText(pat, 'is cancelled'), /No trainer was free to take it in time/);
+
+step('Pat moves to another night: asked again, cancelled nothing');
+const patLink = bk('link', patRef, 'trainee');
+const patWas = show(patRef).session_start;
+assert.match(await page(patLink), /a trainer confirms within a day/);
+assert.match(await press(patLink, { do: 'pick', slot: '0', start: startTs(D) }), /The trainers have been asked/);
+b = show(patRef);
+assert.equal(b.status, 'paid');
+assert.notEqual(b.session_start, patWas, 'on the new night');
+
+step('Tom drops out more than a day ahead: back to waiting, Bea is asked, not Tom');
+const tomAsksBefore = (await asks('Training request', TOM_ID)).length;
+const trainerLink = bk('link', moRef, 'trainer');
+assert.match(await press(trainerLink, { do: 'cant' }), /other trainers have been asked/);
+for (const ref of [moRef, ninaRef]) assert.equal(show(ref).status, 'paid');
+assert.ok(await heard(mo, 'Finding another trainer'));
+assert.equal((await asks('Training request', TOM_ID)).length, tomAsksBefore, 'not Tom again');
+const beaAgain = await lastAsk('Training request', BEA_ID);
+assert.match(beaAgain.card.description, /2 people want/);
+r = await decide(beaAgain.token, BEA_ID, 'confirm');
+assert.match(r.text, /You are their trainer/, JSON.stringify(r));
+assert.equal(show(moRef).trainer_email, bea);
+
+step('a member cancels a tab-paid request: the fee goes straight back on the tab');
+await ready(quinn, 'Quinn', 'Member');
+tick('tab', 'adjust', String(quinnId), '10', 'Top-up for the test');
+r = await api('book', { email: quinn, tool: saw, slot: 0, start: D.start, pay: 'tab' });
+assert.equal(r.ok, true, JSON.stringify(r));
+assert.equal(Number(tick('tab', 'balance', String(quinnId))), 0);
+assert.match(await press(bk('link', r.ref, 'trainee'), { do: 'refund' }), /back on your member tab/);
+assert.equal(show(r.ref).status, 'refunded');
+assert.equal(Number(tick('tab', 'balance', String(quinnId))), 10);
+assert.ok(await heard(quinn, 'Refunded to your tab'));
+
+step('too young for the saw');
+await ready(kid, 'Kid', 'Member');
+const born = `${new Date().getUTCFullYear() - 15}-01-01`;
+sql(`UPDATE llx_adherent SET birth = '${born}' WHERE email = '${kid}'`);
+sql(`UPDATE llx_onboarding_applicant SET birthdate = '${born}' WHERE email = '${kid}'`);
+assert.equal((await api('book', { email: kid, tool: saw, slot: 0, start: D.start, pay: 'givebutter' })).error, 'age');
+
+step('open night: each trainer gets a "Start a training now" card; a press sends the trainee the request');
+const before = minutesUntil(A.start);
+tick('bookings', String(before - 30));
+const spotCard = await lastAsk('Start a', TOM_ID);
+assert.equal(spotCard.card.buttons[0].action, 'start');
+assert.equal(spotCard.card.buttons[0].reason, 1);
+assert.ok((await asks('Start a', BEA_ID)).length >= 1);
+const spotCards = (await asks('Start a', TOM_ID)).length;
+tick('bookings', String(before - 20));
+assert.equal((await asks('Start a', TOM_ID)).length, spotCards, 'once a night');
+r = await decide(spotCard.token, TOM_ID, 'start', sam);
+assert.match(r.text, /^Sent to/, JSON.stringify(r));
+assert.ok((await subjects(sam)).some((x) => x.includes('wants to train you')), 'the trainee is asked');
+assert.equal((await asks('Start a', TOM_ID)).length, spotCards + 1, 'a fresh card for the next person');
+assert.match((await decide((await lastAsk('Start a', TOM_ID)).token, TOM_ID, 'start', 'not-an-email')).text, /email/i);
+
+step('after the night: Mo is trained (and oriented), Nina needs one more session');
+const end = minutesUntil(A.start) + 60;
+tick('bookings', String(end + 5));
+const after = await lastAsk(`How did the ${sawName} training go?`, BEA_ID);
+assert.deepEqual(after.card.buttons.map((x) => x.action), ['trained', 'notyet', 'noshow', 'other']);
+assert.equal(JSON.parse(bk('qualified', mo, saw)).ok, false);
+assert.equal(JSON.parse(bk('answer', moRef, 'trained', String(end + 10))).ok, true);
+assert.equal(show(moRef).status, 'trained');
+let q = JSON.parse(bk('qualified', mo, saw));
+assert.equal(q.ok, true, JSON.stringify(q));
+assert.match(String(q.trainer), /Bea/);
+assert.equal(sql(`SELECT COUNT(*) FROM llx_onboarding_training WHERE email = '${mo}' AND tool = 'Shop orientation' AND status = 'recorded'`), '1', 'orientation recorded with it');
+assert.equal(JSON.parse(bk('answer', ninaRef, 'notyet', String(end + 11))).ok, true);
+b = show(ninaRef);
+assert.equal(b.status, 'needs_new_date');
+assert.equal(b.answer, 'notyet');
+assert.ok(await heard(nina, 'one more session'));
+q = JSON.parse(bk('qualified', nina, saw));
+assert.equal(q.ok, false);
+const ninaPage = await page(bk('link', ninaRef, 'trainee'));
+assert.ok(!/Cancel and refund me/.test(ninaPage), 'no refund after "not ready yet", a free new night instead');
+assert.equal((await api('book', { email: mo, tool: saw, slot: 0, start: D.start, pay: 'tab' })).error, 'trained');
+assert.equal(JSON.parse(bk('appoint', saw, nina)).ok, false, 'a trainer must be a current member');
+
+step('tidy up: Discord off, orientation off, Bea no longer Boss');
+assert.equal(JSON.parse(bk('tool', JSON.stringify({ ref: 'orientation', label: 'Shop orientation', zone: '', fee: 0, seats: 10, minutes: 30, gate: 0, bookable: 0, active: 0 }))).ok, true);
+tick('purchase', 'untag', bea, 'woodworking-boss');
+tick('purchase', 'const', 'ONBOARDING_DISCORD_URL', '');
+tick('purchase', 'const', 'ONBOARDING_DISCORD_CHANNEL', '');
+tick('purchase', 'const', 'ONBOARDING_DISCORD_TRAINING_CHANNEL', '');
+tick('purchase', 'const', 'ONBOARDING_VENMO_HANDLE', '');
+console.log('\nall training request checks passed');

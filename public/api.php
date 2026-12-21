@@ -114,7 +114,7 @@ if ($action == 'trainings') {
 	onboarding_reply(array('ok' => true, 'trainings' => $training->trainedOn(isset($in['email']) ? (string) $in['email'] : '')));
 }
 
-if (in_array($action, array('catalog', 'slots', 'trainee', 'traineenew', 'signlink', 'book', 'bookingstatus', 'lookup', 'closeddays', 'notifyback', 'websitereport', 'classinfo', 'classjoin', 'spotstart', 'spotinfo', 'spotnew'), true)) {
+if (in_array($action, array('catalog', 'slots', 'dates', 'trainee', 'traineenew', 'signlink', 'book', 'bookingstatus', 'lookup', 'closeddays', 'notifyback', 'websitereport', 'classinfo', 'classjoin', 'spotstart', 'spotinfo', 'spotnew'), true)) {
 	// Training bookings (class/booking.class.php). Turnstile and per-IP limits are
 	// the Worker's. Answers about a person say only what the booking page needs:
 	// member or not, what is left to sign, a masked name for the lookup.
@@ -134,6 +134,16 @@ if (in_array($action, array('catalog', 'slots', 'trainee', 'traineenew', 'signli
 		}
 		unset($r);
 		onboarding_reply(array('ok' => true, 'slots' => $rows));
+	}
+	if ($action == 'dates') {
+		// Training nights a request can be made for (no trainer picked).
+		$tool = isset($in['tool']) ? $booking->schedule()->toolByRef((string) $in['tool']) : null;
+		$rows = $booking->schedule()->requestDates($tool ? (int) $tool->rowid : 0);
+		foreach ($rows as &$r) {
+			unset($r['ts']);
+		}
+		unset($r);
+		onboarding_reply(array('ok' => true, 'dates' => $rows, 'topup_url' => getDolGlobalString('ONBOARDING_TAB_TOPUP_URL'), 'venmo' => trim(getDolGlobalString('ONBOARDING_VENMO_HANDLE'))));
 	}
 	if ($action == 'trainee') {
 		onboarding_reply($booking->trainee(isset($in['email']) ? (string) $in['email'] : ''));
