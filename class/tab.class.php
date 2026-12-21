@@ -28,7 +28,7 @@ dol_include_once('/onboarding/class/sql.class.php');
  */
 class OnboardingTab
 {
-	const KINDS = array('welcome' => 'Starting credit', 'topup' => 'Added funds', 'buy' => 'Bought', 'undo' => 'Undone', 'adjust' => 'Adjustment');
+	const KINDS = array('welcome' => 'Starting credit', 'topup' => 'Added funds', 'buy' => 'Bought', 'undo' => 'Undone', 'adjust' => 'Adjustment', 'training' => 'Training fee', 'trainingback' => 'Training fee back');
 	/** A code works this long. */
 	const CODE_MINUTES = 15;
 	/** Wrong codes allowed before a code stops working. */
@@ -805,6 +805,37 @@ class OnboardingTab
 			'fk_user' => (int) $by->id,
 		));
 		return $ok ? 'Recorded '.self::money($amount).'. The balance is now '.self::money($this->balance($memberId)).'.' : 'Error: could not record it.';
+	}
+
+	/**
+	 * A training fee paid from the tab, or that fee given back. Once per booking
+	 * each way (the nonce), so a retry never charges twice.
+	 *
+	 * @param int $memberId Member
+	 * @param int $bookingId Training booking
+	 * @param float $amount The fee, positive
+	 * @param string $label What it was for
+	 * @param bool $refund Give it back instead of taking it
+	 * @return int Tab row, 0 when the balance is short (for a charge) or it could not be written
+	 */
+	public function trainingFee($memberId, $bookingId, $amount, $label, $refund = false)
+	{
+		$amount = round(abs((float) $amount), 2);
+		$nonce = ($refund ? 'training-back:' : 'training:').((int) $bookingId);
+		$have = $this->rowByNonce($nonce);
+		if ($have) {
+			return (int) $have->rowid;
+		}
+		if ($memberId <= 0 || $amount <= 0 || (!$refund && $this->balance($memberId) < $amount)) {
+			return 0;
+		}
+		return (int) $this->post(array(
+			'fk_adherent' => (int) $memberId,
+			'amount' => $refund ? $amount : -$amount,
+			'kind' => $refund ? 'trainingback' : 'training',
+			'label' => dol_trunc($label, 255, 'right', 'UTF-8', 1),
+			'nonce' => $nonce,
+		));
 	}
 
 	// ---------------------------------------------------------------- staff page

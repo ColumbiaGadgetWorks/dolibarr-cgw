@@ -27,7 +27,7 @@ class modOnboarding extends DolibarrModules
 		$this->descriptionlong = $this->description;
 		$this->editor_name = 'Columbia Gadget Works';
 		$this->editor_url = 'https://columbiagadgetworks.org';
-		$this->version = '0.41.3';
+		$this->version = '0.42.0';
 		$this->const_name = 'MAIN_MODULE_'.strtoupper($this->name);
 		$this->picto = 'members';
 		// mail: email approval may hold any email Dolibarr sends (class/actions_onboarding.class.php).
@@ -349,6 +349,35 @@ class modOnboarding extends DolibarrModules
 			'mainmenu' => 'members',
 			'leftmenu' => 'onboarding_training_tools',
 			'url' => '/onboarding/training-tools.php',
+			'langs' => 'onboarding@onboarding',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("onboarding")',
+			'perms' => '$user->hasRight("onboarding", "training", "read")',
+			'target' => '',
+			'user' => 0,
+		);
+		$this->menu[$r++] = array(
+			'fk_menu' => 'fk_mainmenu=members,fk_leftmenu=onboarding',
+			'type' => 'left',
+			'titre' => 'Trainers',
+			'mainmenu' => 'members',
+			'leftmenu' => 'onboarding_trainers',
+			'url' => '/onboarding/trainers.php',
+			'langs' => 'onboarding@onboarding',
+			'position' => 1000 + $r,
+			'enabled' => 'isModEnabled("onboarding")',
+			// Zone Bosses appoint trainers through their linked member card.
+			'perms' => '$user->hasRight("onboarding", "training", "read") || !empty($user->fk_member)',
+			'target' => '',
+			'user' => 0,
+		);
+		$this->menu[$r++] = array(
+			'fk_menu' => 'fk_mainmenu=members,fk_leftmenu=onboarding',
+			'type' => 'left',
+			'titre' => 'Training matrix',
+			'mainmenu' => 'members',
+			'leftmenu' => 'onboarding_training_matrix',
+			'url' => '/onboarding/training-matrix.php',
 			'langs' => 'onboarding@onboarding',
 			'position' => 1000 + $r,
 			'enabled' => 'isModEnabled("onboarding")',

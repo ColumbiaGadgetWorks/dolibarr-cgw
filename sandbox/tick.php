@@ -894,6 +894,22 @@ if ($job == 'daily') {
 	} elseif ($what == 'slot') {
 		$t = $bk->schedule()->toolByRef($argv[3]);
 		echo json_encode($bk->schedule()->addSlot($t ? (int) $t->rowid : 0, (int) $argv[4], (int) $argv[5], $argv[6], 0, isset($argv[7]) ? (int) $argv[7] : 0, $user))."\n";
+	} elseif ($what == 'appoint') {
+		// appoint TOOLREF EMAIL: the Zone Boss appoints a trainer
+		$t = $bk->schedule()->toolByRef($argv[3]);
+		$m = $bk->memberRow($argv[4]);
+		echo json_encode($bk->schedule()->appoint($t ? (int) $t->rowid : 0, $m ? (int) $m->rowid : 0, 'The test', $user))."\n";
+	} elseif ($what == 'trainers') {
+		$out = array();
+		foreach ($bk->schedule()->trainers($bk->schedule()->toolByRef($argv[3])) as $t) {
+			$out[] = array('email' => $t->email, 'how' => $t->how);
+		}
+		echo json_encode($out)."\n";
+	} elseif ($what == 'qualified') {
+		echo json_encode($bk->training->qualified($argv[3], $argv[4]))."\n";
+	} elseif ($what == 'venmo') {
+		// venmo NOTE AMOUNT TXID: a Venmo payment read from its email
+		echo json_encode($bk->matchVenmo($argv[3], (float) $argv[4], 0, $argv[5], gmdate('Y-m-d')))."\n";
 	} elseif ($what == 'show') {
 		echo json_encode($byRef($argv[3]))."\n";
 	} elseif ($what == 'link') {

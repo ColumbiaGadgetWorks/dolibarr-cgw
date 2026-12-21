@@ -601,6 +601,9 @@ class OnboardingBooking
 	public function book($in)
 	{
 		global $conf;
+		if (empty($in['slot'])) {
+			return $this->bookRequest($in);
+		}
 		$email = OnboardingService::cleanEmail(isset($in['email']) ? $in['email'] : '');
 		$tool = $this->schedule()->toolByRef(isset($in['tool']) ? (string) $in['tool'] : '');
 		$start = isset($in['start']) ? strtotime((string) $in['start']) : 0;
@@ -701,6 +704,528 @@ class OnboardingBooking
 		return array('ok' => true, 'status' => (string) $b->status, 'paid' => in_array($b->status, array('paid', 'confirmed', 'trained'), true));
 	}
 
+	// ---------------------------------------------------------------- requests: a Thursday, any trainer
+
+	/**
+	 * Request a training on a training night (Thursday at 18:00), with no trainer
+	 * picked: the tool's trainers are asked, and the first to say "I'll be there"
+	 * trains everyone who asked for that tool that night. Paid when asked: from the
+	 * member tab (at once), on Givebutter or on Venmo (the seat is held until the
+	 * payment arrives).
+	 *
+	 * @param array<string,mixed> $in email, tool (ref), start (ISO 8601), pay (givebutter, venmo, tab), ip
+	 * @return array<string,mixed>
+	 */
+	public function bookRequest($in)
+	{
+		global $conf;
+		$email = OnboardingService::cleanEmail(isset($in['email']) ? $in['email'] : '');
+		$tool = $this->schedule()->toolByRef(isset($in['tool']) ? (string) $in['tool'] : '');
+		$start = isset($in['start']) ? strtotime((string) $in['start']) : 0;
+		$pay = isset($in['pay']) && in_array($in['pay'], array('givebutter', 'venmo', 'tab'), true) ? (string) $in['pay'] : 'givebutter';
+		if (!isValidEmail($email) || !$tool || !$tool->active || !$start || $tool->ref === OnboardingSchedule::ORIENTATION) {
+			return array('ok' => false, 'error' => 'invalid', 'http' => 400);
+		}
+		$p = $this->person($email);
+		if ($p['kind'] == 'new') {
+			return array('ok' => false, 'error' => 'invalid', 'http' => 400);
+		}
+		if ($p['needs']) {
+			return array('ok' => false, 'error' => 'paperwork', 'needs' => $p['needs'], 'http' => 409);
+		}
+		$open = $this->bookingsWhere("email = '".$this->db->escape($email)."' AND fk_tool = ".((int) $tool->rowid)." AND (status IN ('paid', 'confirmed', 'needs_new_date', 'other') OR (status = 'held' AND hold_until > '".$this->db->idate(OnboardingService::now())."'))");
+		if ($open) {
+			return array('ok' => false, 'error' => 'already', 'ref' => $open[0]->ref, 'http' => 409);
+		}
+		if ($this->training->qualified($email, (string) $tool->ref)['ok']) {
+			return array('ok' => false, 'error' => 'trained', 'http' => 409);
+		}
+		$app = $p['applicant'];
+		$birth = $app && !empty($app->birthdate) ? $this->db->jdate($app->birthdate) : ($p['member'] && !empty($p['member']->birth) ? $this->db->jdate($p['member']->birth) : 0);
+		if ((int) $tool->min_age > 0 && $birth && self::age($birth, $start) < (int) $tool->min_age) {
+			return array('ok' => false, 'error' => 'age', 'min_age' => (int) $tool->min_age, 'http' => 409);
+		}
+		$night = $this->schedule()->findRequestDate((int) $tool->rowid, $start);
+		if (!$night) {
+			return array('ok' => false, 'error' => 'full', 'http' => 409);
+		}
+		$member = $p['kind'] == 'member';
+		$price = $member ? self::memberPrice($tool) : round((float) $tool->fee, 2);
+		if ($price <= 0) {
+			$pay = 'free';
+		}
+		if ($pay == 'venmo' && trim(getDolGlobalString('ONBOARDING_VENMO_HANDLE')) === '') {
+			return array('ok' => false, 'error' => 'invalid', 'http' => 400);
+		}
+		$tab = null;
+		if ($pay == 'tab') {
+			if (!$member || !$p['member']) {
+				return array('ok' => false, 'error' => 'tab_member', 'http' => 409);
+			}
+			$tab = $this->tab();
+			$balance = $tab->balance((int) $p['member']->rowid);
+			if ($balance < $price) {
+				return array('ok' => false, 'error' => 'tab_short', 'balance' => $balance, 'amount' => $price, 'http' => 409);
+			}
+		}
+		$now = OnboardingService::now();
+		$hold = $now + (int) round(self::num('TRAINING_HOLD_MINUTES', 30) * 60);
+		if ($pay == 'venmo') {
+			// Venmo's emails reach Dolibarr about once an hour.
+			$hold = min($now + (int) round(self::num('TRAINING_VENMO_HOLD_HOURS', 24) * 3600), $start - 3600);
+		}
+		$id = OnboardingSql::insert($this->db, 'onboarding_booking', array(
+			'entity' => (int) $conf->entity,
+			'token' => bin2hex(random_bytes(24)),
+			'fk_tool' => (int) $tool->rowid,
+			'fk_adherent' => $p['member'] ? (int) $p['member']->rowid : null,
+			'fk_socpeople' => $p['contact'] ? (int) $p['contact'] : null,
+			'fk_applicant' => $app ? (int) $app->rowid : null,
+			'email' => $email,
+			'firstname' => dol_trunc($p['firstname'], 100, 'right', 'UTF-8', 1),
+			'lastname' => dol_trunc($p['lastname'], 100, 'right', 'UTF-8', 1),
+			'session_start' => $this->db->idate($start),
+			'minutes' => (int) $tool->minutes,
+			'price' => (float) price2num($price),
+			'price_type' => $member ? 'member' : 'nonmember',
+			'status' => $price > 0 ? 'held' : 'paid',
+			'hold_until' => $price > 0 ? $this->db->idate($hold) : null,
+			'source' => 'request',
+			'pay_method' => $pay,
+			'ip' => substr((string) (isset($in['ip']) ? $in['ip'] : ''), 0, 64),
+			'datec' => $this->db->idate($now),
+		));
+		if (!$id) {
+			return array('ok' => false, 'error' => 'server', 'http' => 500);
+		}
+		$ref = 'TR-'.sprintf('%04d', $id);
+		$this->saveBooking($id, array('ref' => $ref));
+		$b = $this->booking($id);
+		$token = (string) $b->token;
+		// Two people pressing at the same moment for the last seat: the later one lets go.
+		if ($this->schedule()->seatsUsed((int) $tool->rowid, $start) > max(1, (int) $tool->seats)) {
+			$first = $this->bookingsWhere("fk_tool = ".((int) $tool->rowid)." AND session_start = '".$this->db->idate($start)."' AND fk_class IS NULL AND (status IN ('paid', 'confirmed') OR (status = 'held' AND hold_until > '".$this->db->idate($now)."'))", 'b.rowid ASC');
+			$keep = array_slice(array_map(function ($o) {
+				return (int) $o->rowid;
+			}, $first), 0, max(1, (int) $tool->seats));
+			if (!in_array($id, $keep, true)) {
+				$this->saveBooking($id, array('status' => 'expired'));
+				return array('ok' => false, 'error' => 'full', 'http' => 409);
+			}
+		}
+		$paid = false;
+		if ($pay == 'tab') {
+			$row = $tab->trainingFee((int) $p['member']->rowid, $id, $price, $tool->label.' training, '.self::fmt($start, 'D j M').' ('.$ref.')');
+			if (!$row) {
+				$this->saveBooking($id, array('status' => 'expired'));
+				return array('ok' => false, 'error' => 'tab_short', 'balance' => $tab->balance((int) $p['member']->rowid), 'amount' => $price, 'http' => 409);
+			}
+			$this->applyPayment($b, array('id' => 'tab-'.$row, 'amount' => $price, 'fee' => 0));
+			$paid = true;
+		} elseif ($price <= 0) {
+			$this->onPaid($b);
+			$paid = true;
+		}
+		$out = array(
+			'ok' => true, 'ref' => $ref, 'key' => $token, 'amount' => $price, 'price_type' => $member ? 'member' : 'nonmember',
+			'pay' => $pay, 'paid' => $paid, 'request' => true,
+			'tool' => $tool->label, 'zone' => $tool->zone, 'trainer' => '', 'when' => self::fmt($start),
+			'start' => gmdate('Y-m-d\TH:i:s\Z', $start), 'hold_until' => gmdate('Y-m-d\TH:i:s\Z', $hold),
+			'hold_label' => self::fmt($hold, 'l j F, g:i A'),
+			'confirm_hours' => (float) self::num('TRAINING_REQUEST_CONFIRM_HOURS', 24),
+			'firstname' => $p['firstname'], 'lastname' => $p['lastname'], 'email' => $email,
+		);
+		if ($pay == 'tab') {
+			$out['balance'] = $tab->balance((int) $p['member']->rowid);
+		}
+		if ($pay == 'venmo') {
+			$out['venmo'] = trim(getDolGlobalString('ONBOARDING_VENMO_HANDLE'));
+			$out['note'] = $ref;
+		}
+		return $out;
+	}
+
+	/**
+	 * @return OnboardingTab The member tab
+	 */
+	public function tab()
+	{
+		dol_include_once('/onboarding/class/tab.class.php');
+		return new OnboardingTab($this->db, $this->svc);
+	}
+
+	/**
+	 * A Venmo payment that names a training booking (its ref, TR-0123, in the
+	 * note): pays it, as a Givebutter payment would.
+	 *
+	 * @param string $label The payment's note and payer, as Venmo shows them
+	 * @param float $amount Amount received
+	 * @param float $fee Venmo's fee (positive)
+	 * @param string $txid Venmo's id
+	 * @param string $date Y-m-d
+	 * @return string What was done, '' when it is not for a booking
+	 */
+	public function matchVenmo($label, $amount, $fee, $txid, $date)
+	{
+		if ($amount <= 0 || !preg_match_all('/\bTR[- ]?0*(\d{1,7})\b/i', (string) $label, $m)) {
+			return '';
+		}
+		$since = $this->db->idate(OnboardingService::now() - 3 * 86400);
+		foreach ($m[1] as $num) {
+			$ref = 'TR-'.sprintf('%04d', (int) $num);
+			foreach ($this->bookingsWhere("ref = '".$this->db->escape($ref)."' AND gb_transaction_id IS NULL AND price <= ".price2num($amount + 0.005)." AND (status = 'held' OR (status = 'expired' AND hold_until >= '".$since."'))") as $b) {
+				$r = $this->applyPayment($b, array('id' => 'venmo-'.$txid, 'amount' => $amount, 'fee' => abs((float) $fee), 'transacted_at' => $date));
+				if ($r !== '') {
+					return $r.' (Venmo)';
+				}
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * @param object $b Booking
+	 * @return object[] Everyone waiting for a trainer for the same tool and night, oldest first
+	 */
+	public function waitingGroup($b)
+	{
+		return $this->bookingsWhere("fk_tool = ".((int) $b->fk_tool)." AND session_start = '".$this->db->idate($this->db->jdate($b->session_start))."' AND status = 'paid' AND fk_trainer IS NULL AND source = 'request'", 'b.rowid ASC');
+	}
+
+	/**
+	 * A request is paid (or moved to a new night): join the trainer who already
+	 * took that tool that night, or ask the tool's trainers.
+	 *
+	 * @param object $b Booking
+	 * @param bool $moved Moved, not newly paid
+	 * @return void
+	 */
+	private function requestPaid($b, $moved)
+	{
+		$now = OnboardingService::now();
+		$start = $this->db->jdate($b->session_start);
+		$taken = $this->bookingsWhere("fk_tool = ".((int) $b->fk_tool)." AND session_start = '".$this->db->idate($start)."' AND status = 'confirmed' AND fk_trainer IS NOT NULL AND fk_class IS NULL AND rowid <> ".((int) $b->rowid));
+		if ($taken && $this->saveBooking((int) $b->rowid, array('fk_trainer' => (int) $taken[0]->fk_trainer, 'status' => 'confirmed', 'confirmed_at' => $this->db->idate($now)), "status = 'paid' AND fk_trainer IS NULL")) {
+			$b = $this->booking((int) $b->rowid);
+			$this->mailTpl('request_confirmed', $b->email, $this->vars($b));
+			$this->mailTpl('trainer_added', $b->trainer_email, $this->vars($b, 'trainer'));
+			return;
+		}
+		$this->saveBooking((int) $b->rowid, array('asked_at' => $this->db->idate($now)));
+		$this->mailTpl($moved ? 'request_moved' : 'request_received', $b->email, $this->vars($this->booking((int) $b->rowid)));
+		$this->askTrainers($b);
+	}
+
+	/**
+	 * Ask the tool's trainers to take the night's requests: a card with "I'll be
+	 * there" in each trainer's own thread in the training channel, or an email
+	 * with a link when Discord can't reach them. Asking again (someone else
+	 * joined) replaces each card with one listing everyone.
+	 *
+	 * @param object $b Any booking of the group
+	 * @param int $except A trainer not to ask (the one who just dropped out)
+	 * @return int Trainers asked
+	 */
+	public function askTrainers($b, $except = 0)
+	{
+		$group = $this->waitingGroup($b);
+		if (!$group) {
+			return 0;
+		}
+		$anchor = $group[0];
+		$tool = $this->schedule()->tool((int) $anchor->fk_tool);
+		$start = $this->db->jdate($anchor->session_start);
+		$first = !self::sent($anchor, 'trainer_sent', 'claim') && $this->markSent($anchor, 'trainer_sent', 'claim');
+		$busy = array();
+		foreach ($this->bookingsWhere("session_start = '".$this->db->idate($start)."' AND status = 'confirmed' AND fk_trainer IS NOT NULL AND fk_tool <> ".((int) $anchor->fk_tool)) as $o) {
+			$busy[(int) $o->fk_trainer] = true;
+		}
+		dol_include_once('/onboarding/class/discord.class.php');
+		$discord = new OnboardingDiscord($this->db, $this->svc);
+		$n = 0;
+		foreach ($this->schedule()->trainers($tool) as $id => $t) {
+			if ($id == (int) $except || isset($busy[$id]) || (string) $t->email === '') {
+				continue;
+			}
+			$v = $this->requestVars($anchor, $group, $t);
+			list($card, $files) = OnboardingDiscord::textCard('Training request: '.$v['tool'].', '.$v['when'], strtr(self::CLAIM_TEXT, $this->placeholders($v)), $v['link_claim'], array(
+				array('action' => 'confirm', 'label' => 'I\'ll be there', 'style' => 'success'),
+				array('action' => 'no', 'label' => 'I can\'t', 'style' => 'secondary'),
+			));
+			if ($discord->instead('treq', (int) $anchor->rowid, (string) $t->email, 'Training: '.$v['tool'].', '.self::fmt($start, 'D j M'), $card, $files, OnboardingDiscord::trainingChannel())) {
+				$n++;
+				continue;
+			}
+			if ($first && $this->mailTpl('trainer_claim', (string) $t->email, $v)) {
+				$n++;
+			}
+		}
+		return $n;
+	}
+
+	/** What a trainer is asked, on Discord (the email says the same with links). */
+	const CLAIM_TEXT = "{count} want the {tool} training on {when} at the shop:\n{roster}\n\nPress I'll be there to take it: you become their trainer and they are told. Not you? Press I can't; the other trainers have the same request.\n\nIf no trainer takes it within {confirm_hours} hours (by noon on the day at the latest), it is cancelled and they are offered a new date or a refund.";
+
+	/**
+	 * @param array<string,string> $v Placeholders
+	 * @return array<string,string> As strtr() takes them
+	 */
+	private function placeholders($v)
+	{
+		$map = array();
+		foreach ($v as $k => $x) {
+			$map['{'.$k.'}'] = (string) $x;
+		}
+		return $map;
+	}
+
+	/**
+	 * @param object $anchor The group's first booking
+	 * @param object[] $group Everyone waiting
+	 * @param object $trainer {rowid, firstname, email}
+	 * @return array<string,string> Placeholders for the trainer's request
+	 */
+	public function requestVars($anchor, $group, $trainer)
+	{
+		$rows = array();
+		foreach ($group as $o) {
+			$rows[] = '- '.self::shortName($o->firstname, $o->lastname).' ('.$this->vars($o, 'staff')['kind'].')'.($this->training->isOriented((string) $o->email) ? '' : ', needs shop orientation first');
+		}
+		$v = $this->vars($anchor, 'staff');
+		$v['trainer'] = (string) $trainer->firstname;
+		$v['roster'] = implode("\n", $rows);
+		$v['count'] = count($group) == 1 ? '1 person' : count($group).' people';
+		$v['confirm_hours'] = (string) self::num('TRAINING_REQUEST_CONFIRM_HOURS', 24);
+		$v['link_claim'] = $this->linkBase().'?q='.((int) $anchor->rowid).'&m='.((int) $trainer->rowid).'&k='.$this->sign('claim:'.((int) $anchor->rowid).':'.((int) $trainer->rowid));
+		return $v;
+	}
+
+	/**
+	 * A trainer takes a night's requests for a tool: they become the trainer of
+	 * everyone waiting for it that night, who are told.
+	 *
+	 * @param object $b A booking of the group
+	 * @param int $memberId The trainer
+	 * @return array{ok:bool,text:string}
+	 */
+	public function claim($b, $memberId)
+	{
+		$b = $this->booking((int) $b->rowid);
+		$tool = $b ? $this->schedule()->tool((int) $b->fk_tool) : null;
+		if (!$b || !$tool || $b->source != 'request') {
+			return array('ok' => false, 'text' => 'This request is no longer in Dolibarr.');
+		}
+		$start = $this->db->jdate($b->session_start);
+		if ($b->status == 'confirmed' && (int) $b->fk_trainer == (int) $memberId) {
+			return array('ok' => true, 'text' => 'You already took it.');
+		}
+		if ($b->status != 'paid' || (int) $b->fk_trainer || OnboardingService::now() >= $start) {
+			$by = $b->status == 'confirmed' ? trim($b->trainer_first.' '.$b->trainer_last) : '';
+			return array('ok' => false, 'text' => $by !== '' ? $by.' already took it. Nothing changed.' : 'This request has moved on ('.self::STATUS_LABELS[$b->status].'). Nothing changed.');
+		}
+		if (!$this->schedule()->isTrainer($memberId, $tool)) {
+			return array('ok' => false, 'text' => 'You are not a trainer on the '.$tool->label.' now, so you cannot take it. Ask the Zone Boss.');
+		}
+		$other = $this->bookingsWhere("fk_trainer = ".((int) $memberId)." AND session_start = '".$this->db->idate($start)."' AND status = 'confirmed' AND fk_tool <> ".((int) $tool->rowid));
+		if ($other) {
+			return array('ok' => false, 'text' => 'You are already training the '.$other[0]->tool.' that night, and a trainer runs one tool a night.');
+		}
+		$now = $this->db->idate(OnboardingService::now());
+		$ids = array();
+		foreach ($this->waitingGroup($b) as $o) {
+			if ($this->saveBooking((int) $o->rowid, array('fk_trainer' => (int) $memberId, 'status' => 'confirmed', 'confirmed_at' => $now), "status = 'paid' AND fk_trainer IS NULL")) {
+				$ids[] = (int) $o->rowid;
+				$this->mailTpl('request_confirmed', $o->email, $this->vars($this->booking((int) $o->rowid)));
+			}
+		}
+		if (!$ids) {
+			return array('ok' => false, 'text' => 'Someone else took it a moment ago. Nothing changed.');
+		}
+		$t = $this->booking($ids[0]);
+		$name = trim($t->trainer_first.' '.$t->trainer_last);
+		dol_include_once('/onboarding/class/discord.class.php');
+		$discord = new OnboardingDiscord($this->db, $this->svc);
+		foreach ($ids as $id) {
+			$discord->close('treq', $id, 'Taken by '.$name.'.');
+		}
+		return array('ok' => true, 'text' => 'You are their trainer: '.count($ids).' '.(count($ids) == 1 ? 'person was' : 'people were').' told. You get a reminder on the day.');
+	}
+
+	/**
+	 * The trainer of a request can no longer come. More than a day before, the
+	 * people go back to waiting and the other trainers are asked; closer than
+	 * that, the training is cancelled and they choose a new date or a refund.
+	 *
+	 * @param object $b A booking of the training
+	 * @param string $detail Their words, for the trainees' email
+	 * @return array{n:int,released:bool}
+	 */
+	public function requestTrainerLeaves($b, $detail = '')
+	{
+		$start = $this->db->jdate($b->session_start);
+		$trainer = (int) $b->fk_trainer;
+		if ($start - OnboardingService::now() <= (int) round(self::num('TRAINING_REQUEST_RELEASE_HOURS', 24) * 3600)) {
+			return array('n' => $this->trainerCant($b, 'trainer', $detail), 'released' => false);
+		}
+		$n = 0;
+		$now = $this->db->idate(OnboardingService::now());
+		$any = null;
+		foreach ($this->sessionOf($b, array('paid', 'confirmed')) as $o) {
+			if ($this->saveBooking((int) $o->rowid, array('fk_trainer' => null, 'status' => 'paid', 'confirmed_at' => null, 'asked_at' => $now, 'trainer_sent' => null, 'trainee_sent' => null), "status IN ('paid', 'confirmed')")) {
+				$n++;
+				$any = $this->booking((int) $o->rowid);
+				$this->mailTpl('request_released', $any->email, $this->vars($any));
+			}
+		}
+		if ($any) {
+			$this->askTrainers($any, $trainer);
+		}
+		return array('n' => $n, 'released' => true);
+	}
+
+	/**
+	 * Move a request to another training night: it waits for a trainer again.
+	 *
+	 * @param object $b Booking
+	 * @param int $start The night
+	 * @return array{ok:bool,error?:string}
+	 */
+	public function moveRequest($b, $start)
+	{
+		if (!in_array($b->status, self::MOVABLE, true)) {
+			return array('ok' => false, 'error' => 'This booking can no longer be moved.');
+		}
+		$night = $this->schedule()->findRequestDate((int) $b->fk_tool, $start, (int) $b->rowid);
+		if (!$night) {
+			return array('ok' => false, 'error' => 'That night is no longer open. Pick another.');
+		}
+		$fields = array(
+			'fk_slot' => null,
+			'fk_trainer' => null,
+			'session_start' => $this->db->idate($start),
+			'minutes' => (int) $night['minutes'],
+			'status' => 'paid',
+			'source' => 'request',
+			'confirmed_at' => null,
+			'asked_at' => null,
+			'trainer_sent' => null,
+			'trainee_sent' => null,
+			'answer' => null,
+			'answered_at' => null,
+		);
+		if ($b->status == 'needs_new_date' && (int) $b->no_shows > 0 && (int) $b->rebooks < (int) $b->no_shows) {
+			$fields['rebooks'] = (int) $b->rebooks + 1;
+		}
+		$oldTrainer = (string) $b->trainer_email;
+		$wasSeated = in_array($b->status, array('paid', 'confirmed'), true) && (int) $b->fk_trainer;
+		$oldWhen = $this->db->jdate($b->session_start);
+		if (!$this->saveBooking((int) $b->rowid, $fields, "status = '".$this->db->escape($b->status)."'")) {
+			return array('ok' => false, 'error' => 'This booking changed while the page was open. Open the link again.');
+		}
+		if ($wasSeated && $oldTrainer !== '') {
+			$v = $this->vars($b, 'trainer');
+			$v['when'] = self::fmt($oldWhen);
+			$this->mailTpl('trainer_freed', $oldTrainer, $v);
+		}
+		$this->onPaid($this->booking((int) $b->rowid), true);
+		return array('ok' => true);
+	}
+
+	/**
+	 * Every few minutes: requests nobody took in time are cancelled, and a group
+	 * whose first request went (cancelled, moved) is asked again.
+	 *
+	 * @param int $now Now
+	 * @return int Requests cancelled
+	 */
+	private function runRequests($now)
+	{
+		$n = 0;
+		$within = (int) round(self::num('TRAINING_REQUEST_CONFIRM_HOURS', 24) * 3600);
+		$deadline = trim(getDolGlobalString('ONBOARDING_TRAINING_REQUEST_DEADLINE', '12:00'));
+		$deadline = preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $deadline) ? $deadline : '12:00';
+		$left = array();
+		foreach ($this->bookingsWhere("status = 'paid' AND source = 'request' AND fk_trainer IS NULL AND fk_class IS NULL") as $b) {
+			$start = $this->db->jdate($b->session_start);
+			$asked = $b->asked_at ? $this->db->jdate($b->asked_at) : ($b->paid_at ? $this->db->jdate($b->paid_at) : $now);
+			if ($now >= min($asked + $within, self::at(self::fmt($start, 'Y-m-d'), $deadline))) {
+				$this->loseDate($b, 'notrainer', '');
+				$n++;
+				continue;
+			}
+			$left[$b->fk_tool.'|'.$b->session_start] = $b;
+		}
+		foreach ($left as $b) {
+			$group = $this->waitingGroup($b);
+			if ($group && !self::sent($group[0], 'trainer_sent', 'claim')) {
+				$this->askTrainers($group[0]);
+			}
+		}
+		return $n;
+	}
+
+	/**
+	 * On a training night, at 17:00 (the setting), each trainer gets a card per
+	 * tool they train: "Start a training now" for someone who is there and wants
+	 * one, without a request ahead. A press asks for the trainee's email and
+	 * sends them the on-the-spot request (sign, pay); a new card follows.
+	 *
+	 * @param int $now Now
+	 * @return int Cards sent
+	 */
+	private function runSpotCards($now)
+	{
+		dol_include_once('/onboarding/class/discord.class.php');
+		if (!OnboardingDiscord::on()) {
+			return 0;
+		}
+		$sch = $this->schedule();
+		$today = self::fmt($now, 'Y-m-d');
+		$day = new DateTime('@'.((int) $now));
+		$day->setTimezone(self::tz());
+		$hour = trim(getDolGlobalString('ONBOARDING_TRAINING_SPOT_CARD_TIME', '17:00'));
+		$hour = preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $hour) ? $hour : '17:00';
+		if ((int) $day->format('N') != OnboardingSchedule::requestWeekday() || $now < self::at($today, $hour) || $now >= self::at($today, '23:00')) {
+			return 0;
+		}
+		if ($this->schedule()->closedDays($today, $today)) {
+			return 0;
+		}
+		$discord = new OnboardingDiscord($this->db, $this->svc);
+		$n = 0;
+		foreach ($this->schedule()->tools(true) as $tool) {
+			if ($tool->ref === OnboardingSchedule::ORIENTATION || !$tool->bookable) {
+				continue;
+			}
+			foreach ($this->schedule()->trainers($tool) as $t) {
+				if (!OnboardingDiscord::allowed((string) $t->email) || $discord->lastSentOn('spotgo', (int) $tool->rowid, (string) $t->email, $today)) {
+					continue;
+				}
+				// Last open night's card, if still open, makes way for tonight's.
+				$discord->close('spotgo', (int) $tool->rowid, 'Open night is over.', (string) $t->email);
+				if ($this->spotCard($discord, $tool, $t)) {
+					$n++;
+				}
+			}
+		}
+		return $n;
+	}
+
+	/**
+	 * @param OnboardingDiscord $discord Discord
+	 * @param object $tool Tool
+	 * @param object $t Trainer {firstname, email}
+	 * @return bool Sent
+	 */
+	public function spotCard($discord, $tool, $t)
+	{
+		$text = "Open night tonight. Someone here wants the ".$tool->label." training and has not booked it?\n\nPress Start a training now and type their email. They get an email to say yes, sign the waiver and pay (".'$'.number_format(self::memberPrice($tool), 2)." for members, $".number_format((float) $tool->fee, 2)." for everyone else). Once they have paid you are asked how it went.\n\nA new card comes after each one, for the next person.";
+		list($card, $files) = OnboardingDiscord::textCard('Start a '.$tool->label.' training now', $text, '', array(
+			array('action' => 'start', 'label' => 'Start a training now', 'style' => 'primary', 'reason' => 1),
+		));
+		return $discord->ask('spotgo', (int) $tool->rowid, (string) $t->email, 'Open night: '.$tool->label, $card, $files, OnboardingDiscord::trainingChannel(), $discord->lastThread('spotgo', (int) $tool->rowid, (string) $t->email));
+	}
+
 	/**
 	 * A training-campaign payment: find the booking it pays for. Same email,
 	 * waiting for payment (or let go of in the last day), price equal to what
@@ -758,8 +1283,13 @@ class OnboardingBooking
 		}
 		// Let go of while paying, and the seat has gone since: keep the money, ask for a new date.
 		$seats = $this->seatsFor($b);
-		$t2 = $this->schedule()->seatsTaken((int) $b->fk_trainer, $this->db->jdate($b->session_start), (int) $b->fk_tool);
-		if ($t2['other_tool'] || $t2['taken'] > $seats) {
+		if ($b->source == 'request') {
+			$full = $this->schedule()->seatsUsed((int) $b->fk_tool, $this->db->jdate($b->session_start)) > $seats;
+		} else {
+			$t2 = $this->schedule()->seatsTaken((int) $b->fk_trainer, $this->db->jdate($b->session_start), (int) $b->fk_tool);
+			$full = $t2['other_tool'] || $t2['taken'] > $seats;
+		}
+		if ($full) {
 			$this->loseDate($b, 'full', 'The session filled up while the payment was on its way.');
 			return 'booking '.$b->ref.' paid, but its session filled up; asked for a new date';
 		}
@@ -791,6 +1321,10 @@ class OnboardingBooking
 		$b = $this->booking((int) $b->rowid);
 		if ($b->source == 'spot' && !$moved) {
 			$this->spots()->spotPaid($b);
+			return;
+		}
+		if ($b->source == 'request' && !(int) $b->fk_trainer) {
+			$this->requestPaid($b, $moved);
 			return;
 		}
 		$start = $this->db->jdate($b->session_start);
@@ -885,6 +1419,7 @@ class OnboardingBooking
 			'closed' => 'The shop is closed that day.',
 			'full' => 'The session filled up while your payment was on its way.',
 			'spot' => '{trainer} says the training did not happen.',
+			'notrainer' => 'No trainer was free to take it in time.',
 		);
 		$v = $this->vars($b);
 		$v['reason'] = trim(strtr(isset($reasons[$why]) ? $reasons[$why] : '', array('{trainer}' => $v['trainer'])).' '.$detail);
@@ -904,6 +1439,9 @@ class OnboardingBooking
 	 */
 	public function move($b, $slotId, $start)
 	{
+		if ($slotId <= 0) {
+			return $this->moveRequest($b, $start);
+		}
 		if (!in_array($b->status, self::MOVABLE, true)) {
 			return array('ok' => false, 'error' => 'This booking can no longer be moved.');
 		}
@@ -956,19 +1494,26 @@ class OnboardingBooking
 		if (!in_array($was, self::MOVABLE, true)) {
 			return array('ok' => false, 'error' => 'This booking can no longer be refunded here. Reply to your confirmation email.');
 		}
+		$tabBack = $b->pay_method == 'tab' && (int) $b->fk_adherent > 0 && (float) $b->amount_paid > 0;
 		if ($b->price_type == 'free' || (float) $b->amount_paid <= 0) {
 			$this->saveBooking((int) $b->rowid, array('status' => 'cancelled'));
+		} elseif ($tabBack) {
+			// Paid from the tab: it goes straight back on the tab.
+			if (!$this->tab()->trainingFee((int) $b->fk_adherent, (int) $b->rowid, (float) $b->amount_paid, 'Back: '.$b->tool.' training ('.$b->ref.')', true)) {
+				return array('ok' => false, 'error' => 'The refund to your tab could not be written. Reply to your booking email.');
+			}
+			$this->saveBooking((int) $b->rowid, array('status' => 'refunded', 'comment' => dol_trunc($comment, 2000, 'right', 'UTF-8', 1)));
 		} else {
 			$this->saveBooking((int) $b->rowid, array('status' => 'refund_requested', 'comment' => dol_trunc($comment, 2000, 'right', 'UTF-8', 1)));
 			$v = $this->vars($b, 'staff');
 			$v['comment'] = $comment !== '' ? $comment : '(none)';
 			$this->mailTpl('staff_refund', $this->treasurerEmails(), $v);
 		}
-		if (in_array($was, array('paid', 'confirmed'), true)) {
+		if (in_array($was, array('paid', 'confirmed'), true) && (string) $b->trainer_email !== '') {
 			$this->mailTpl('trainer_freed', $b->trainer_email, $this->vars($b, 'trainer'));
 		}
-		$this->mailTpl('refund_asked', $b->email, $this->vars($b));
-		return array('ok' => true);
+		$this->mailTpl($tabBack ? 'refunded_tab' : 'refund_asked', $b->email, $this->vars($b));
+		return array('ok' => true, 'tab' => $tabBack);
 	}
 
 	/**
@@ -1040,6 +1585,16 @@ class OnboardingBooking
 			$this->mailTpl('missed_final', $b->email, $this->vars($b));
 			return array('ok' => true, 'result' => 'Marked as not shown again. The fee is kept and they were told to book again.');
 		}
+		if ($answer == 'notyet') {
+			// They came but are not ready to use the tool alone: another session, at no charge.
+			if (!$this->saveBooking((int) $b->rowid, array('status' => 'needs_new_date', 'answer' => 'notyet', 'answered_at' => $now, 'confirmed_at' => null, 'trainee_sent' => null), $from)) {
+				return array('ok' => false, 'error' => 'Already answered.');
+			}
+			$v = $this->vars($b);
+			$v['comment'] = trim((string) $comment);
+			$this->mailTpl('not_yet', $b->email, $v);
+			return array('ok' => true, 'result' => 'Not marked as trained yet. They were asked to pick another night, at no charge.');
+		}
 		if ($answer == 'other') {
 			$comment = dol_trunc(trim((string) $comment), 2000, 'right', 'UTF-8', 1);
 			if (!$this->saveBooking((int) $b->rowid, array('status' => 'other', 'answer' => 'trainer_other', 'comment' => $comment, 'answered_at' => $now), $from)) {
@@ -1094,11 +1649,50 @@ class OnboardingBooking
 		}
 		$this->saveBooking((int) $b->rowid, array('fk_training' => $id));
 		if ($status == 'recorded') {
+			$this->recordOrientation($b, $userId);
 			$this->training->markTrained((string) $b->email, (int) $b->fk_adherent, (string) $b->tool);
 			$this->mailTpl('trained', $b->email, $this->vars($b));
 			$this->afterRecord((string) $b->email, (int) $b->fk_adherent, (int) $b->fk_trainer);
 		} else {
 			$this->refreshStats((int) $b->fk_trainer);
+		}
+		return $id;
+	}
+
+	/**
+	 * Someone trained on a tool who had no shop orientation yet: their trainer gave
+	 * it first (the request card said so), so it is recorded too, free.
+	 *
+	 * @param object $b Booking just recorded
+	 * @param int $userId Who recorded it, 0 for the trainer
+	 * @return int Orientation training row, 0 when none was needed
+	 */
+	public function recordOrientation($b, $userId = 0)
+	{
+		$o = $this->schedule()->orientationTool();
+		if (!$o || (int) $b->fk_tool == (int) $o->rowid || $this->training->isOriented((string) $b->email)) {
+			return 0;
+		}
+		$id = $this->training->insertRecord(array(
+			'tx' => 'orientation-booking-'.((int) $b->rowid),
+			'email' => (string) $b->email,
+			'firstname' => (string) $b->firstname,
+			'lastname' => (string) $b->lastname,
+			'fk_adherent' => (int) $b->fk_adherent,
+			'zone' => (string) $o->zone,
+			'tool' => (string) $o->label,
+			'fk_tool' => (int) $o->rowid,
+			'trainer_name' => trim($b->trainer_first.' '.$b->trainer_last),
+			'fk_trainer' => (int) $b->fk_trainer,
+			'amount' => 0,
+			'when' => $this->db->jdate($b->session_start),
+			'status' => 'recorded',
+			'source' => 'free',
+			'free_reason' => 'Given before the '.$b->tool.' training ('.$b->ref.')',
+			'fk_user' => $userId,
+		));
+		if ($id) {
+			$this->training->markTrained((string) $b->email, (int) $b->fk_adherent, (string) $o->label);
 		}
 		return $id;
 	}
@@ -1201,7 +1795,7 @@ class OnboardingBooking
 	public function run()
 	{
 		$now = OnboardingService::now();
-		$n = array('expired' => 0, 'reminded' => 0, 'unconfirmed' => 0, 'dayof' => 0, 'after' => 0, 'followup' => 0, 'classes' => 0);
+		$n = array('expired' => 0, 'reminded' => 0, 'unconfirmed' => 0, 'untaken' => 0, 'dayof' => 0, 'after' => 0, 'followup' => 0, 'classes' => 0, 'spotcards' => 0);
 
 		// Someone paying, or let go of in the last day: pick up a payment the webhook missed.
 		if ($this->bookingsWhere("gb_transaction_id IS NULL AND (status = 'held' OR (status = 'expired' AND hold_until >= '".$this->db->idate($now - 86400)."'))")) {
@@ -1213,7 +1807,8 @@ class OnboardingBooking
 
 		$confirmBy = (int) round(self::num('TRAINING_CONFIRM_HOURS', 24) * 3600);
 		$remindAfter = (int) round(self::num('TRAINING_CONFIRM_REMIND_HOURS', 24) * 3600);
-		foreach ($this->bookingsWhere("status = 'paid' AND fk_class IS NULL") as $b) {
+		$n['untaken'] = $this->runRequests($now);
+		foreach ($this->bookingsWhere("status = 'paid' AND fk_class IS NULL AND fk_trainer IS NOT NULL") as $b) {
 			$start = $this->db->jdate($b->session_start);
 			if ($now >= $start - $confirmBy) {
 				$this->loseDate($b, 'noanswer', '');
@@ -1265,6 +1860,7 @@ class OnboardingBooking
 		}
 
 		$n['classes'] = $this->classes()->runClasses($now);
+		$n['spotcards'] = $this->runSpotCards($now);
 		$this->checkWebsite($now);
 		$parts = array();
 		foreach ($n as $k => $v) {
@@ -1664,7 +2260,16 @@ class OnboardingBooking
 			'email' => (string) $b->email,
 			'expires' => $b->hold_until ? self::fmt($this->db->jdate($b->hold_until), 'g:i A') : '',
 			'hours' => (string) self::SPOT_HOURS,
+			'orientation_note' => '',
+			'confirm_hours' => (string) self::num('TRAINING_REQUEST_CONFIRM_HOURS', 24),
+			'balance' => '',
 		);
+		if ($b->pay_method == 'tab' && (int) $b->fk_adherent > 0) {
+			$v['paid'] = '$'.number_format((float) $b->amount_paid, 2).' from your member tab';
+			$v['balance'] = '$'.number_format($this->tab()->balance((int) $b->fk_adherent), 2);
+		} elseif ($b->pay_method == 'venmo' && (float) $b->amount_paid > 0) {
+			$v['paid'] = '$'.number_format((float) $b->amount_paid, 2).' on Venmo';
+		}
 		$tool = $b->source == 'spot' ? $this->schedule()->tool((int) $b->fk_tool) : null;
 		if ($tool) {
 			$v['prices'] = '$'.number_format(self::memberPrice($tool), 2).' for members, $'.number_format((float) $tool->fee, 2).' for everyone else';
@@ -1691,6 +2296,8 @@ class OnboardingBooking
 			}
 			$v['roster'] = $rows ? implode("\n", $rows) : '- '.$v['trainee'];
 			$v['seats'] = count($rows).' of '.$this->seatsFor($b);
+			$v['link_notyet'] = $this->link($b, 'trainer', 'notyet');
+			$v['orientation_note'] = $this->schedule()->orientationTool() && !$this->training->isOriented((string) $b->email) ? "\n\n".$v['trainee'].' has no shop orientation on record: give it first. Marking them trained records the orientation too.' : '';
 			$v['_booking'] = (string) ((int) $b->rowid);
 		}
 		return $v;
@@ -1785,6 +2392,7 @@ class OnboardingBooking
 		)),
 		'trainer_after' => array('bkafter', array(
 			array('action' => 'trained', 'label' => 'Showed up, I trained them', 'style' => 'success'),
+			array('action' => 'notyet', 'label' => 'Came, not ready yet', 'style' => 'primary'),
 			array('action' => 'noshow', 'label' => 'Did not show up', 'style' => 'danger'),
 			array('action' => 'other', 'label' => 'Other (comment for the secretary)', 'style' => 'secondary', 'reason' => 1),
 		)),
@@ -1863,6 +2471,37 @@ class OnboardingBooking
 	 */
 	public function discordDecide($row, $action, $reason, $values, $name)
 	{
+		if ($row->kind == 'treq' || $row->kind == 'spotgo') {
+			$m = $this->memberRow((string) $row->email);
+			if (!$m) {
+				return array('ok' => false, 'text' => 'Your member card was not found.');
+			}
+			if ($row->kind == 'spotgo') {
+				if ($action != 'start') {
+					return array('ok' => false, 'text' => 'That button does not belong here.');
+				}
+				$r = $this->spots()->spotRequest((int) $m->rowid, (int) $row->fk_object, trim((string) $reason));
+				if (empty($r['ok'])) {
+					return array('ok' => false, 'text' => (string) $r['error'].' Nothing was sent; press the button again to retry.');
+				}
+				$tool = $this->schedule()->tool((int) $row->fk_object);
+				dol_include_once('/onboarding/class/discord.class.php');
+				// The next card, for the next person (this one keeps the answer).
+				$this->spotCard(new OnboardingDiscord($this->db, $this->svc), $tool, (object) array('firstname' => (string) $m->firstname, 'email' => (string) $row->email));
+				return array('ok' => true, 'text' => 'Sent to '.self::maskEmail(trim((string) $reason)).' ('.$r['ref'].'): they say yes, sign and pay. You are asked how it went once they have paid.');
+			}
+			$b = $this->booking((int) $row->fk_object);
+			if (!$b) {
+				return array('ok' => false, 'text' => 'This request is no longer in Dolibarr.');
+			}
+			if ($action == 'no') {
+				return array('ok' => true, 'text' => 'Noted: not you this time. The other trainers have the same request.');
+			}
+			if ($action == 'confirm') {
+				return $this->claim($b, (int) $m->rowid);
+			}
+			return array('ok' => false, 'text' => 'That button does not belong here.');
+		}
 		if ($row->kind == 'tclass') {
 			$c = $this->classes()->klass((int) $row->fk_object);
 			if (!$c || $c->status != 'open') {
@@ -1893,10 +2532,18 @@ class OnboardingBooking
 				return array('ok' => true, 'text' => 'Confirmed: you will be there. You will get a reminder on the day.');
 			}
 			$reason = trim((string) $reason);
+			if ($b->source == 'request') {
+				$r = $this->requestTrainerLeaves($b, $reason !== '' ? 'They wrote: "'.dol_trunc($reason, 500, 'right', 'UTF-8', 1).'"' : '');
+				if ($r['released']) {
+					return array('ok' => true, 'text' => 'Thanks for saying so. The other trainers have been asked to take it; '.$r['n'].' trainee'.($r['n'] == 1 ? ' was' : 's were').' told.');
+				}
+				$n = $r['n'];
+				return array('ok' => true, 'text' => 'Cancelled. '.$n.' trainee'.($n == 1 ? ' was' : 's were').' emailed to pick a new date or ask for a refund.');
+			}
 			$n = $this->trainerCant($b, 'trainer', $reason !== '' ? 'They wrote: "'.dol_trunc($reason, 500, 'right', 'UTF-8', 1).'"' : '');
 			return array('ok' => true, 'text' => 'Cancelled. '.$n.' trainee'.($n == 1 ? ' was' : 's were').' emailed to pick a new date, ask for a refund, or tell us something else.');
 		}
-		if ($row->kind == 'bkafter' && in_array($action, array('trained', 'noshow', 'other'), true)) {
+		if ($row->kind == 'bkafter' && in_array($action, array('trained', 'notyet', 'noshow', 'other'), true)) {
 			$r = $this->answer($b, $action, $reason);
 			return array('ok' => !empty($r['ok']), 'text' => !empty($r['ok']) ? (string) $r['result'] : (string) $r['error']);
 		}
@@ -1909,6 +2556,21 @@ class OnboardingBooking
 	 */
 	public function discordOpen($row)
 	{
+		if ($row->kind == 'spotgo') {
+			$made = $this->db->jdate($row->datec);
+			return OnboardingService::now() < self::at(self::fmt($made, 'Y-m-d'), '23:00') ? '' : 'Open night is over.';
+		}
+		if ($row->kind == 'treq') {
+			$b = $this->booking((int) $row->fk_object);
+			if (!$b) {
+				return 'This request is no longer in Dolibarr.';
+			}
+			if ($b->status == 'confirmed' && (int) $b->fk_trainer) {
+				return 'Taken by '.trim($b->trainer_first.' '.$b->trainer_last).'.';
+			}
+			$open = $b->status == 'paid' && !(int) $b->fk_trainer && OnboardingService::now() < $this->db->jdate($b->session_start);
+			return $open ? '' : 'Moved on: '.(isset(self::STATUS_LABELS[$b->status]) ? self::STATUS_LABELS[$b->status] : $b->status).'.';
+		}
 		if ($row->kind == 'tclass') {
 			$c = $this->classes()->klass((int) $row->fk_object);
 			return $c && $c->status == 'open' ? '' : 'The class list was settled.';

@@ -4,6 +4,8 @@
 --   fee       base price; members pay fee * (100 - member_discount) / 100
 --   trainer_share  percent of what arrives that goes to the trainer; NULL = the setting
 --   seats     most people in one session
+--   gate      1: only people trained on it may use it alone; 0: open to anyone oriented
+--   min_age   youngest age that may be trained (with a guardian under 18); 0 = no limit
 CREATE TABLE llx_onboarding_tool(
 	rowid integer AUTO_INCREMENT PRIMARY KEY NOT NULL,
 	entity integer DEFAULT 1 NOT NULL,
@@ -20,6 +22,8 @@ CREATE TABLE llx_onboarding_tool(
 	page_url varchar(255),
 	bookable integer DEFAULT 1 NOT NULL,
 	active integer DEFAULT 1 NOT NULL,
+	gate integer DEFAULT 1 NOT NULL,
+	min_age integer DEFAULT 0 NOT NULL,
 	datec datetime,
 	tms timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=innodb;

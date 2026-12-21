@@ -69,6 +69,8 @@ class OnboardingDiscord
 		'booking' => array('/onboarding/class/booking.class.php', 'OnboardingBooking'),
 		'bkafter' => array('/onboarding/class/booking.class.php', 'OnboardingBooking'),
 		'tclass' => array('/onboarding/class/booking.class.php', 'OnboardingBooking'),
+		'treq' => array('/onboarding/class/booking.class.php', 'OnboardingBooking'),
+		'spotgo' => array('/onboarding/class/booking.class.php', 'OnboardingBooking'),
 		'fclass' => array('/onboarding/class/freeclass.class.php', 'OnboardingFreeClass'),
 		'task' => array('/onboarding/class/deadline.class.php', 'OnboardingDeadlines'),
 		'review' => array('/onboarding/class/security.class.php', 'OnboardingSecurity'),
@@ -80,7 +82,7 @@ class OnboardingDiscord
 	);
 
 	/** Kinds whose thread holds a series of messages: it stays open after a press. */
-	const KEEP_THREAD = array('vote', 'vstep', 'vtie');
+	const KEEP_THREAD = array('vote', 'vstep', 'vtie', 'spotgo');
 
 	/** @var DoliDB */
 	public $db;
@@ -104,6 +106,31 @@ class OnboardingDiscord
 	{
 		$c = preg_replace('/[^0-9]/', '', getDolGlobalString('ONBOARDING_DISCORD_CHANNEL'));
 		return (string) $c;
+	}
+
+	/**
+	 * @return string The #training channel's id: trainers' request cards and open-night
+	 *     cards go there; the approvals channel when it is not set
+	 */
+	public static function trainingChannel()
+	{
+		$c = preg_replace('/[^0-9]/', '', getDolGlobalString('ONBOARDING_DISCORD_TRAINING_CHANNEL'));
+		return $c !== '' ? (string) $c : self::channel();
+	}
+
+	/**
+	 * @param string $kind Kind
+	 * @param int $id What it is about
+	 * @param string $email Who
+	 * @param string $day Y-m-d, local
+	 * @return bool A question of that kind about it went to them that day
+	 */
+	public function lastSentOn($kind, $id, $email, $day)
+	{
+		$res = $this->db->query("SELECT datec FROM ".$this->db->prefix()."onboarding_discord WHERE kind = '".$this->db->escape($kind)."' AND fk_object = ".((int) $id)." AND email = '".$this->db->escape(OnboardingService::cleanEmail($email))."' ORDER BY rowid DESC LIMIT 1");
+		$o = $res ? $this->db->fetch_object($res) : null;
+		dol_include_once('/onboarding/class/booking.class.php');
+		return $o && OnboardingBooking::fmt($this->db->jdate($o->datec), 'Y-m-d') === $day;
 	}
 
 	/**

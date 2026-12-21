@@ -682,6 +682,90 @@ class OnboardingTraining
 		return $out;
 	}
 
+	/**
+	 * Is this person trained on this tool: a recorded training on it (not voided)
+	 * and, for any tool but orientation, shop orientation as well while the
+	 * orientation tool is in use. This is the answer anything else should ask
+	 * (the dashboard, and later door or machine access); the member tags are only
+	 * for display.
+	 *
+	 * @param int|string $who Member id, or an email
+	 * @param string $toolRef The tool's ref, which never changes (laser-cutter)
+	 * @return array{ok:bool,tool:string,trained_at:string,training_id:int,trainer:string,reason:string}
+	 */
+	public function qualified($who, $toolRef)
+	{
+		global $conf;
+		$p = $this->db->prefix();
+		$out = array('ok' => false, 'tool' => (string) $toolRef, 'trained_at' => '', 'training_id' => 0, 'trainer' => '', 'reason' => '');
+		$res = $this->db->query("SELECT rowid, ref, label, active FROM ".$p."onboarding_tool WHERE entity = ".((int) $conf->entity)." AND ref = '".$this->db->escape((string) $toolRef)."'");
+		$tool = $res ? $this->db->fetch_object($res) : null;
+		if (!$tool) {
+			$out['reason'] = 'There is no tool '.$toolRef.'.';
+			return $out;
+		}
+		$where = $this->personWhere($who);
+		if ($where === '') {
+			$out['reason'] = 'Nobody to look up.';
+			return $out;
+		}
+		$res = $this->db->query("SELECT rowid, transacted_at, trainer_name FROM ".$p."onboarding_training WHERE entity = ".((int) $conf->entity)." AND status IN ('recorded', 'trainer_unmatched') AND (fk_tool = ".((int) $tool->rowid)." OR tool = '".$this->db->escape((string) $tool->label)."') AND (".$where.") ORDER BY transacted_at ASC LIMIT 1");
+		$t = $res ? $this->db->fetch_object($res) : null;
+		if (!$t) {
+			$out['reason'] = 'Not trained on the '.$tool->label.'.';
+			return $out;
+		}
+		$out['trained_at'] = dol_print_date($this->db->jdate($t->transacted_at), '%Y-%m-%d');
+		$out['training_id'] = (int) $t->rowid;
+		$out['trainer'] = (string) $t->trainer_name;
+		if ($tool->ref !== 'orientation') {
+			$o = $this->db->query("SELECT active FROM ".$p."onboarding_tool WHERE entity = ".((int) $conf->entity)." AND ref = 'orientation'");
+			$orient = $o ? $this->db->fetch_object($o) : null;
+			if ($orient && $orient->active && !$this->qualified($who, 'orientation')['ok']) {
+				$out['reason'] = 'Trained on the '.$tool->label.', but shop orientation is not recorded.';
+				return $out;
+			}
+		}
+		$out['ok'] = true;
+		return $out;
+	}
+
+	/**
+	 * @param int|string $who Member id, or an email
+	 * @return bool Shop orientation is recorded, or not in use at all
+	 */
+	public function isOriented($who)
+	{
+		global $conf;
+		$o = $this->db->query("SELECT active FROM ".$this->db->prefix()."onboarding_tool WHERE entity = ".((int) $conf->entity)." AND ref = 'orientation'");
+		$orient = $o ? $this->db->fetch_object($o) : null;
+		return !$orient || !$orient->active || $this->qualified($who, 'orientation')['ok'];
+	}
+
+	/**
+	 * @param int|string $who Member id, or an email
+	 * @return string SQL matching their training rows: their member card or their email
+	 */
+	private function personWhere($who)
+	{
+		if (is_int($who) || (is_string($who) && ctype_digit($who))) {
+			$id = (int) $who;
+			if ($id <= 0) {
+				return '';
+			}
+			$res = $this->db->query("SELECT email FROM ".$this->db->prefix()."adherent WHERE rowid = ".$id);
+			$m = $res ? $this->db->fetch_object($res) : null;
+			$email = $m ? OnboardingService::cleanEmail((string) $m->email) : '';
+			return "fk_adherent = ".$id.($email !== '' ? " OR email = '".$this->db->escape($email)."'" : '');
+		}
+		$email = OnboardingService::cleanEmail((string) $who);
+		if ($email === '' || strpos($email, '@') === false) {
+			return '';
+		}
+		$member = $this->memberByEmail($email);
+		return "email = '".$this->db->escape($email)."'".($member ? " OR fk_adherent = ".((int) $member) : '');
+	}
+
 	// ---------------------------------------------------------------- zones and the catalog
 
 	/**
