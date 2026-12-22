@@ -186,8 +186,10 @@ class OnboardingDues
 
 			// A "ran out" problem flagged before the dues really ran out (a period
 			// recorded too short): not a problem. A failed or cancelled plan is
-			// reported after the paid period, so it is never cleared here.
-			if ($app->payment_state == 'past_due' && !empty($app->problem_since) && $this->db->jdate($app->problem_since) <= $paidUntil) {
+			// reported after the paid period, so it is never cleared here. Dues that
+			// simply ran out (below) are flagged from exactly the paid-through date:
+			// that is a real problem, and clearing it would forget the reminders sent.
+			if ($app->payment_state == 'past_due' && !empty($app->problem_since) && $this->db->jdate($app->problem_since) < $paidUntil) {
 				$this->svc->save($id, array('payment_state' => 'active', 'problem_since' => null, 'reminders_sent' => null));
 				$cleared++;
 				continue;

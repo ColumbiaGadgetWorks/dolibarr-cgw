@@ -188,6 +188,13 @@ step('Givebutter dues recorded as a calendar month: no false lapse, the period r
   assert.equal(b.state, 'active', 'the false payment problem is cleared');
   assert.ok(!(await mailTo(bEmail)).some((x) => /attention|ended/i.test(x)), 'no reminder or lapse email');
 
+  // The dues then simply run out (nothing cancelled, no payment comes): the job, run
+  // every day until just before the grace period ends, sends one reminder for each of
+  // days 3, 7 and 14, and never starts over.
+  console.log(tick('dues', 'days', '1', '29'));
+  assert.equal((await mailTo(bEmail)).filter((x) => /dues need attention/i.test(x)).length, 3, 'three reminders in a month, not one every other day');
+  assert.equal(JSON.parse(tick('dues', 'show', bId)).state, 'past_due', 'still a payment problem');
+
   // A payment matched before this fix, with its short period: the daily job repairs it.
   const cEmail = `cal-${Date.now()}@example.test`;
   const cId = tick('purchase', 'member', cEmail, '', 'Cal', 'Endar');

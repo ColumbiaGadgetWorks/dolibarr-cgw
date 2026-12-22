@@ -54,7 +54,8 @@ if ($job == 'daily') {
 	// dues import ID DAYS: subscription "Givebutter <date> Name" from DAYS+27 days
 	// ago to DAYS-2 days ago, as end date, flagged as a payment problem since then |
 	// dues payment EMAIL DAYS STATUS: a Givebutter payment row that many days ago |
-	// dues run: the reminders job | dues show ID: end date and payment state
+	// dues run: the reminders job | dues days FROM TO: the reminders job once for
+	// each of those days from now | dues show ID: end date and payment state
 	$what = isset($argv[2]) ? $argv[2] : '';
 	if ($what == 'import') {
 		$adh = new Adherent($db);
@@ -75,6 +76,12 @@ if ($job == 'daily') {
 		echo "ok\n";
 	} elseif ($what == 'run') {
 		echo $svc->dues()->dunning()."\n";
+	} elseif ($what == 'days') {
+		$start = dol_now();
+		for ($d = (int) $argv[3]; $d <= (int) $argv[4]; $d++) {
+			OnboardingService::$now = $start + $d * 86400;
+			echo $d.': '.$svc->dues()->dunning()."\n";
+		}
 	} elseif ($what == 'show') {
 		$adh = new Adherent($db);
 		$adh->fetch((int) $argv[3]);
