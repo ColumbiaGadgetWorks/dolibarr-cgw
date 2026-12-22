@@ -12,7 +12,7 @@
  *   Body    JSON
  *
  * Actions: docs, start, subscribe, status, sign, id, cancel, givebutter, trainings,
- * trainingstart, budget, purchase, purchasefile, purchasefinish,
+ * budget, purchase, purchasefile, purchasefinish,
  * catalog, slots, trainee, traineenew, signlink, book, bookingstatus, lookup,
  * closeddays, notifyback, websitereport, classinfo, classjoin, freeclasses, freeclasssignup,
  * voteresend, tabcode, tabverify, tabstate, tabbuy, tabundo, tabforget, discorddecide, discordballot
@@ -205,14 +205,6 @@ if ($action == 'voteresend') {
 	$vote->resend(isset($in['email']) ? (string) $in['email'] : '', isset($in['pin']) ? (string) $in['pin'] : '');
 	onboarding_reply(array('ok' => true));
 }
-if ($action == 'trainingstart') {
-	// A training registered on the website's /training/pay/ page, just before the
-	// trainee pays. Only adds a row that a later payment from the same email uses.
-	dol_include_once('/onboarding/class/training.class.php');
-	$training = new OnboardingTraining($db, $svc);
-	onboarding_reply($training->register($in));
-}
-
 if ($action == 'freeclasses' || $action == 'freeclasssignup') {
 	// The website's /classes/ page: the free classes to come with the seats left, and
 	// signing up (name, email, the email-updates tick). Turnstile and the per-IP

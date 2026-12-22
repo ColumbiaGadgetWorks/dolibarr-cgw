@@ -160,11 +160,9 @@ const ppEmail = `paypal-${Date.now()}@example.test`;
 const ppId = tick('purchase', 'member', ppEmail, '', 'Pay', 'Pal');
 tick('paypal', 'setup', ppId);
 const paidTo = tick('paypal', 'end', ppId);
-// An end date the old "held as paid" step left at tomorrow is put back.
-tick('paypal', 'hold', ppId);
 tick('paypal', 'fresh', 'off');
-assert.match(tick('dues', 'run'), /held end dates put back/);
-assert.equal(tick('paypal', 'end', ppId), paidTo, 'the real end date is back');
+tick('dues', 'run');
+assert.equal(tick('paypal', 'end', ppId), paidTo, 'the daily job leaves the end date alone');
 assert.equal(JSON.parse(tick('dues', 'show', ppId)).state, 'active', 'not judged while the PayPal sync is not running');
 tick('paypal', 'fresh', 'on');
 tick('dues', 'run');
@@ -319,57 +317,6 @@ const madeUp = await api('givebutter', { event: 'transaction.succeeded', data: {
 assert.equal(madeUp.ok, false);
 assert.equal(madeUp.status, 502);
 
-step('legacy import');
-const stamp = Date.now();
-const sheet = [
-  'name\tMember ID\taccess_code\temail\tdiscord\tlicense\twaiver\tagreement\tmember_type\tpayment_channel\tjoin_date\topen_item\tcomment',
-  `Pat Paypal\t\tCGW-90\tLegacy-Pat-${stamp}@Example.test\t\tyes\t\t\tLegacy\tPayPal\t2020-03\t\thas key from Dan`,
-  `Gil Van Butter\t\tnull\tlegacy-gil-${stamp}@example.test\tgil\t\t\t\tStandard\tGIvebutter\t2024-06\t\t`,
-  `Sam Scholar\t\tCGW-90\tlegacy-sam-${stamp}@example.test\t\tyes\t\t\tScholarship\tN/A\t2026-05\trevisit\t`,
-  `Ona Boarding\t\t\tlegacy-ona-${stamp}@example.test\t\t\t\t\tOnboarding\tGivebutter\t2026-10\tneeds ID card\t`,
-  `Kay Keyholder\t\t07\tlegacy-kay-${stamp}@example.test\t\t\t\t\tStandard\tCheck (Yearly)\t2020-03\t\t`,
-  `No Email\t\t\tnot-an-email\t\t\t\t\tLegacy\tPayPal\t2020-03\t\t`,
-].join('\n');
-const dry = tickIn(sheet, 'import');
-console.log(dry);
-assert.equal((dry.match(/would add/g) || []).length, 5);
-assert.match(dry, /SKIPPED/);
-assert.match(dry, /badge CGW-90 is also on Pat Paypal/);
-assert.equal(dumpOf(`legacy-pat-${stamp}@example.test`).applicant, null, 'a check changes nothing');
-console.log(tickIn(sheet, 'import', 'go'));
-const pat = dumpOf(`legacy-pat-${stamp}@example.test`);
-assert.equal(pat.member.status, 1);
-assert.equal(pat.member.fields.options_member_code, 'CGW-90');
-assert.equal(String(pat.member.fields.options_access_enabled), '1');
-assert.equal(pat.member.fields.options_payment_channel, 'PayPal');
-assert.equal(String(pat.member.fields.options_id_verified), '1');
-assert.equal(pat.applicant.lastname, 'Paypal');
-const gil = dumpOf(`legacy-gil-${stamp}@example.test`);
-assert.equal(gil.applicant.firstname, 'Gil Van');
-assert.equal(gil.member.fields.options_payment_channel, 'Givebutter');
-assert.ok(!gil.member.fields.options_member_code, 'the word null is not a badge');
-const kay = dumpOf(`legacy-kay-${stamp}@example.test`);
-assert.ok(!kay.member.fields.options_member_code, 'an old key number is not a badge');
-assert.equal(kay.member.fields.options_credential_id, 'old key 07');
-assert.equal(String(kay.member.fields.options_access_enabled), '1', 'an old key still opens the door');
-assert.equal(dumpOf(`legacy-sam-${stamp}@example.test`).member.fields.options_payment_channel, 'None');
-assert.ok(!dumpOf(`legacy-sam-${stamp}@example.test`).member.fields.options_member_code, 'the duplicate badge was not written twice');
-assert.equal(dumpOf(`legacy-ona-${stamp}@example.test`).member.status, -1, 'Onboarding rows become non-members');
-assert.equal((tickIn(sheet, 'import', 'go').match(/already here/g) || []).length, 5, 'importing twice adds nobody twice');
-
-step('imported members are not chased or lapsed by the reminder job');
-const before = (await mailTo(`legacy-pat-${stamp}@example.test`)).length + (await mailTo(`legacy-gil-${stamp}@example.test`)).length;
-console.log(tick('daily', '90'));
-assert.equal(dumpOf(`legacy-pat-${stamp}@example.test`).member.status, 1);
-assert.equal(dumpOf(`legacy-gil-${stamp}@example.test`).member.status, 1);
-assert.equal((await mailTo(`legacy-pat-${stamp}@example.test`)).length + (await mailTo(`legacy-gil-${stamp}@example.test`)).length, before);
-
-step('an imported Givebutter payer is picked up by their next payment');
-assert.match((await mock('/control/pay', { email: `legacy-gil-${stamp}@example.test`, amount: 50 })).delivery.status, /applied/);
-const gil2 = dumpOf(`legacy-gil-${stamp}@example.test`);
-assert.equal(gil2.member.subscriptions, 1);
-assert.ok(gil2.applicant.gb_plan_id, 'plan remembered for cancellation tracking');
-
 step('email updates: a website signup becomes a tagged contact');
 const contactOf = (who) => JSON.parse(tick('contact', who).split('\n').pop());
 const sub1 = `e2e-news-${Date.now()}@example.test`;
@@ -411,34 +358,6 @@ console.log(tick('daily', '31'));
 assert.equal(dumpOf(sub2).applicant, null, 'the abandoned signup is gone');
 assert.equal(contactOf(sub2).tagged, true, 'but the contact stays on the list');
 
-step('email updates: importing an old list');
-const imp = `imp-${Date.now()}`;
-tick('unsubscribe', `${imp}-gone@example.test`);
-const oldList = [
-  'Email,First Name,Last Name,Date Subscribed',
-  `${imp}-a@example.test,Ada,Lovelace,2019-04-02 10:00:00`,
-  `${imp}-b@example.test,,,`,
-  `${imp}-gone@example.test,Old,Unsub,2018-01-01`,
-  `${sub1},,,`,
-  `not-an-email,,,`,
-  `${imp}-A@example.test,Ada,Again,`,
-].join('\n');
-const checked = tickIn(oldList, 'emails');
-console.log(checked);
-assert.match(checked, /^2 new contacts would be added, 0 existing contacts would be added to the list, 1 were already on it, 1 skipped because they unsubscribed, 1 invalid, 1 repeated/);
-assert.equal(contactOf(`${imp}-a@example.test`).id, 0, 'a check changes nothing');
-console.log(tickIn(oldList, 'emails', 'go'));
-const ada = contactOf(`${imp}-a@example.test`);
-assert.equal(ada.tagged, true);
-assert.equal(ada.firstname, 'Ada');
-assert.equal(ada.lastname, 'Lovelace');
-assert.match(ada.note, /2019-04-02.*sandbox import/);
-assert.equal(contactOf(`${imp}-gone@example.test`).id, 0, 'an unsubscribe is never undone by an import');
-assert.match(tickIn(oldList, 'emails', 'go'), /^0 new contacts were added, 0 existing contacts were added to the list, 3 were already on it/);
-const longOne = `${'x'.repeat(30)}-${imp}@example.test`;
-assert.match(tickIn(`email,first name,last name\n${longOne},${'F'.repeat(60)},${'L'.repeat(60)}\n`, 'emails', 'go'), /^1 new contacts were added/, 'long names are cut to fit, not refused');
-assert.equal(contactOf(longOne).lastname.length, 50);
-
 step('start over: an unpaid signup at the payment step is thrown away');
 const quit = `e2e-quit-${Date.now()}@example.test`;
 const q = await api('start', { firstname: 'Quinn', lastname: 'Quitter', email: quit });
@@ -473,54 +392,46 @@ assert.ok(dumpOf(paidEmail).applicant, 'still there');
 
 // ---------------------------------------------------------------- training fees
 {
-// A training paid for on the old pay-after-training page: registered first, then paid.
-const train = async (amount, zone, tool, trainer, who = email, extra = {}) => {
-  await api('trainingstart', { email: who, firstname: 'Ada', lastname: 'Tester', tool, zone: zone.replace(/\s*\(.*$/, ''), fee: amount, trainer_name: trainer });
-  return mock('/control/pay', { email: who, amount, frequency: 'once', campaign: 'TRAINING', first_name: 'Ada', last_name: 'Tester', ...extra });
-};
-const trainingId = (delivery) => Number((delivery.status.match(/training (\d+) recorded/) || [])[1]);
+// A training as a finished booking records it; the bookings themselves are in e2e-training.mjs.
+const train = (amount, zone, tool, trainer, who = email) => Number(tick('training', 'record', JSON.stringify({ email: who, firstname: 'Ada', lastname: 'Tester', tool, zone, amount, fk_trainer: trainer, trainer_name: 'Pia Paid' })));
 const training = (...args) => tick('training', ...args);
 const balance = (type, key) => Number(training('balance', type, String(key)));
 const pia = dumpOf(paidEmail).member.id;
 const adaId = dumpOf(email).member.id;
 const subsBefore = dumpOf(email).member.subscriptions;
 
-step('training fee: split between the zone budget and the matched trainer');
-const t1 = await train(20, 'Machining (Mill, Lathe)', 'Lathe', 'pia  paid');
-assert.match(t1.delivery.status, /^200 .*training \d+ recorded"/, t1.delivery.status);
+step('training fee: split between the zone budget and the trainer');
+const t1 = train(20, 'Machining', 'Lathe', pia);
+assert.ok(t1 > 0);
 assert.equal(balance('zone', 'Machining'), 10);
 assert.equal(balance('trainer', pia), 10);
 assert.equal(dumpOf(email).member.subscriptions, subsBefore, 'a training fee is not dues');
 
-step('training fee: the same webhook twice is recorded once');
+step('training payment with no booking: kept once for the secretary, nobody credited');
+const stray = await mock('/control/pay', { email, amount: 20, frequency: 'once', campaign: 'TRAINING', first_name: 'Ada', last_name: 'Tester' });
+assert.match(stray.delivery.status, /paid without a booking/, stray.delivery.status);
+assert.ok((await mailTo('membership-team@example.test')).includes('Training payment without a booking'));
 assert.match((await mock('/control/resend')).status, /duplicate/);
-assert.equal(balance('zone', 'Machining'), 10);
+assert.equal(balance('trainer', pia), 10);
+assert.equal((await api('trainingstart', { email })).status, 404, 'the old pay-after-training registration is gone');
 
-step('training fee: the trainee is tagged, emailed, and found by the lookup');
+step('training fee: the trainee is tagged, and found by the lookup');
 assert.equal(sqlCount(`SELECT COUNT(*) FROM llx_categorie_member cm JOIN llx_categorie c ON c.rowid = cm.fk_categorie WHERE c.label = 'Trained: Lathe' AND cm.fk_member = ${adaId}`), 1);
-assert.ok((await mailTo(email)).includes('You are trained on the Lathe'));
 const look = await api('trainings', { email: email.toUpperCase() });
 assert.deepEqual(look.trainings.map((t) => [t.tool, t.zone]), [['Lathe', 'Machining']]);
 assert.deepEqual((await api('trainings', { email: 'nobody@example.test' })).trainings, []);
 assert.equal((await api('trainings', { email }, 'nope')).status, 401);
 
-step('training fee: an unknown trainer waits, then is matched by hand, and the name is remembered');
-const t2 = await train(10, 'Woodworking (Table Saw, Router)', 'Table saw', 'Mystery Trainer');
-assert.match(t2.delivery.status, /not matched/);
-assert.equal(balance('zone', 'Woodworking'), 5);
-assert.equal(balance('trainer', pia), 10, 'nothing credited until matched');
-assert.equal(training('match', String(trainingId(t2.delivery)), String(pia)), '1');
-assert.equal(balance('trainer', pia), 15);
-const t3 = await train(20, 'Woodworking (Table Saw, Router)', 'Table saw', 'mystery trainer');
-assert.doesNotMatch(t3.delivery.status, /not matched/);
+train(10, 'Woodworking', 'Table saw', pia);
+train(20, 'Woodworking', 'Table saw', pia);
 assert.equal(balance('trainer', pia), 25);
 
 step('training credit: reaching the threshold asks for approval');
-await train(20, 'Digital Fab (3D printers, laser cutter)', 'Laser cutter', 'Pia Paid');
-await train(20, 'Digital Fab (3D printers, laser cutter)', 'Laser cutter', 'Pia Paid');
+train(20, 'Digital Fab', 'Laser cutter', pia);
+train(20, 'Digital Fab', 'Laser cutter', pia);
 assert.equal(balance('trainer', pia), 45);
 assert.equal(sqlCount(`SELECT COUNT(*) FROM llx_onboarding_credit WHERE fk_adherent = ${pia}`), 0, 'not yet');
-await train(10, 'Digital Fab (3D printers, laser cutter)', '3D printer', 'Pia Paid');
+train(10, 'Digital Fab', '3D printer', pia);
 assert.equal(balance('trainer', pia), 50);
 const credit = sqlCount(`SELECT rowid FROM llx_onboarding_credit WHERE fk_adherent = ${pia} AND status = 'pending'`);
 assert.ok(credit > 0, 'a dues credit is waiting');
@@ -535,76 +446,19 @@ assert.ok((await mailTo(paidEmail)).includes('A month of dues refunded for your 
 
 step('training: voiding takes the shares back out');
 const before = balance('zone', 'Machining');
-assert.equal(training('void', String(trainingId(t1.delivery))), 'voided');
+assert.equal(training('void', String(t1)), 'voided');
 assert.equal(balance('zone', 'Machining'), before - 10);
 assert.equal(balance('trainer', pia), -10);
-assert.equal(training('void', String(trainingId(t1.delivery))), 'not voided');
+assert.equal(training('void', String(t1)), 'not voided');
 assert.deepEqual((await api('trainings', { email })).trainings.map((t) => t.tool).sort(), ['3D printer', 'Laser cutter', 'Table saw']);
 assert.equal(sqlCount(`SELECT COUNT(*) FROM llx_categorie_member cm JOIN llx_categorie c ON c.rowid = cm.fk_categorie WHERE c.label = 'Trained: Lathe' AND cm.fk_member = ${adaId}`), 0, 'Lathe tag removed');
 
 step('training fee from someone with no member record is still recorded');
 const walkIn = `e2e-walkin-${Date.now()}@example.test`;
-assert.match((await train(5, 'Crafting (Sewing, Painting)', 'Sewing machine', 'Pia Paid', walkIn)).delivery.status, /recorded/);
+assert.ok(train(5, 'Crafting', 'Sewing machine', pia, walkIn) > 0);
 assert.deepEqual((await api('trainings', { email: walkIn })).trainings.map((t) => t.tool), ['Sewing machine']);
 
 }
-
-// ---------------------------------------------------------------- training registered on the website
-{
-const stamp = Date.now();
-const badge = `CGW-E2E-${stamp % 100000}`;
-const piaId = dumpOf(paidEmail).member.id;
-composeExec(['db', 'mariadb', '-udolidbuser', '-pdolidbpass', 'dolidb', '-e',
-  `UPDATE llx_adherent_extrafields SET member_code = '${badge}' WHERE fk_object = ${piaId}`]);
-const bal = (type, key) => Number(tick('training', 'balance', type, String(key)));
-const reg = (who, fee, extra = {}) => api('trainingstart', {
-  email: who, firstname: 'Rey', lastname: 'Gistered', tool_id: 'clausing-lathe', tool: 'Clausing lathe', zone: 'Machining', fee,
-  trainer_id: 'pia', trainer_name: 'Pia P.', trainer_member: badge, ip: '203.0.113.5', ...extra,
-});
-const payOnce = (who, amount) => mock('/control/pay', { email: who, amount, frequency: 'once', campaign: 'TRAINING', first_name: 'Rey', last_name: 'Gistered' });
-
-step('registration: refused without the required fields');
-assert.equal((await api('trainingstart', { email: 'not-an-email', tool: 'X', zone: 'Y', trainer_name: 'Z' })).error, 'invalid');
-
-step('registration: the payment from the same email takes its tool, zone and trainer (matched by badge code)');
-const regEmail = `e2e-reg-${stamp}@example.test`;
-assert.equal((await reg(regEmail, 15)).ok, true);
-const piaBefore = bal('trainer', piaId);
-const machBefore = bal('zone', 'Machining');
-const p1 = await payOnce(regEmail.toUpperCase(), 15);
-assert.match(p1.delivery.status, /training \d+ recorded"/, p1.delivery.status);
-assert.equal(bal('trainer', piaId), piaBefore + 7.5);
-assert.equal(bal('zone', 'Machining'), machBefore + 7.5);
-assert.deepEqual((await api('trainings', { email: regEmail })).trainings.map((t) => t.tool), ['Clausing lathe']);
-assert.ok((await mailTo(regEmail)).includes('You are trained on the Clausing lathe'));
-
-step('registration: used once; a second payment waits to be linked by hand');
-const p2 = await payOnce(regEmail, 15);
-assert.match(p2.delivery.status, /paid without a booking/);
-assert.ok((await mailTo('membership-team@example.test')).includes('Training payment without a booking'));
-assert.deepEqual((await api('trainings', { email: regEmail })).trainings.map((t) => t.tool), ['Clausing lathe'], 'nothing recorded for it yet');
-const orphan = Number(p2.delivery.status.match(/training (\d+) paid/)[1]);
-const other = `e2e-reg-other-${stamp}@example.test`;
-const r2 = await reg(other, 15, { tool: 'Laser cutter', zone: 'Digital Fab', tool_id: 'laser-cutter' });
-assert.match(tick('training', 'link', String(orphan), String(r2.id)), /^Linked: Laser cutter/);
-assert.equal(tick('training', 'link', String(orphan), String(r2.id)), 'Pick a payment without a registration and a registration that is still waiting.');
-assert.equal(bal('trainer', piaId), piaBefore + 15);
-assert.deepEqual((await api('trainings', { email: other })).trainings.map((t) => t.tool), ['Laser cutter'], 'recorded for the person who registered');
-assert.deepEqual((await api('trainings', { email: regEmail })).trainings.map((t) => t.tool), ['Clausing lathe'], 'not for whoever paid');
-
-step('registration: the one whose fee matches the payment is used');
-const twice = `e2e-reg-twice-${stamp}@example.test`;
-await reg(twice, 20, { tool: 'Table saw', zone: 'Woodworking' });
-await reg(twice, 10, { tool: 'Band saw', zone: 'Woodworking' });
-assert.match((await payOnce(twice, 20)).delivery.status, /recorded/);
-assert.deepEqual((await api('trainings', { email: twice })).trainings.map((t) => t.tool), ['Table saw']);
-
-step('registration: unpaid ones expire after 14 days');
-composeExec(['db', 'mariadb', '-udolidbuser', '-pdolidbpass', 'dolidb', '-e',
-  `UPDATE llx_onboarding_training_reg SET datec = DATE_SUB(NOW(), INTERVAL 20 DAY) WHERE email = '${twice}' AND status = 'waiting'`]);
-assert.match(tick('training', 'expire'), /^1 unpaid training registrations expired/);
-}
-
 
 step('deadline reminders: weekly from the start date until done, one escalation, next year\'s copy');
 {

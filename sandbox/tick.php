@@ -204,10 +204,6 @@ if ($job == 'daily') {
 		$adh->subscription(dol_now() - 40 * 86400, 40, 0, '', 'PayPal sandbox', '', '', '', dol_now() - 10 * 86400);
 		$db->query("UPDATE ".$db->prefix()."adherent SET datefin = (SELECT MAX(datef) FROM ".$db->prefix()."subscription WHERE fk_adherent = ".((int) $adh->id).") WHERE rowid = ".((int) $adh->id));
 		echo "ok\n";
-	} elseif ($what == 'hold') {
-		// What 0.8.2 to 0.10 did to a PayPal member while PayPal data was missing.
-		$db->query("UPDATE ".$db->prefix()."adherent SET datefin = '".$db->idate(dol_now() + 86400)."' WHERE rowid = ".((int) $argv[3]));
-		echo "ok\n";
 	} elseif ($what == 'fresh') {
 		// fresh on|off: the PayPal sync connected and just run, or not
 		if ($argv[3] == 'on') {
@@ -292,10 +288,6 @@ if ($job == 'daily') {
 	}
 } elseif ($job == 'connect') {
 	echo $svc->givebutter()->connectGivebutter(isset($argv[2]) ? $argv[2] : '')."\n";
-} elseif ($job == 'import') {
-	echo implode("\n", $svc->importLegacy((string) file_get_contents('php://stdin'), !(isset($argv[2]) && $argv[2] == 'go')))."\n";
-} elseif ($job == 'emails') {
-	echo implode("\n", $svc->updates()->importEmails((string) file_get_contents('php://stdin'), 'sandbox import', !(isset($argv[2]) && $argv[2] == 'go')))."\n";
 } elseif ($job == 'contact') {
 	// What the email updates list holds for one address.
 	$id = $svc->contactByEmail(isset($argv[2]) ? $argv[2] : '');
@@ -316,8 +308,15 @@ if ($job == 'daily') {
 	$t = new OnboardingTraining($db, $svc);
 	$what = isset($argv[2]) ? $argv[2] : '';
 	$id = (int) (isset($argv[3]) ? $argv[3] : 0);
-	if ($what == 'match') {
-		echo $t->assignTrainer($id, (int) $argv[4])."\n";
+	if ($what == 'record') {
+		// record JSON: a training as a finished booking writes it (who, tool, zone,
+		// trainer's member id, amount), the fee split in half
+		$in = json_decode($argv[3], true);
+		$member = $t->memberByEmail($in['email']);
+		$half = round((float) $in['amount'] / 2, 2);
+		$new = $t->insertRecord($in + array('tx' => 'test-'.mt_rand(), 'fk_adherent' => $member, 'trainer_amount' => $half, 'zone_amount' => $half, 'source' => 'paid'));
+		$t->markTrained($in['email'], $member, $in['tool']);
+		echo $new."\n";
 	} elseif ($what == 'void') {
 		echo ($t->voidTraining($id, $user) ? 'voided' : 'not voided')."\n";
 	} elseif ($what == 'approve') {
@@ -326,10 +325,6 @@ if ($job == 'daily') {
 		echo $t->rejectCredit($id, $user)."\n";
 	} elseif ($what == 'refunded') {
 		echo $t->markRefunded($id)."\n";
-	} elseif ($what == 'link') {
-		echo $t->linkRegistration($id, (int) $argv[4])."\n";
-	} elseif ($what == 'expire') {
-		echo $t->expireRegistrations()."\n";
 	} elseif ($what == 'balance') {
 		echo $t->balance($argv[3], $argv[4])."\n";
 	}

@@ -25,8 +25,6 @@ class OnboardingMails
 		'ONBOARDING_MAIL_REMINDER_SUBJECT' => 'Your {org} dues need attention',
 		'ONBOARDING_MAIL_RESUME_BODY' => "Hi {firstname},\n\nThanks for starting your {org} membership. If you get interrupted, this link takes you back to where you left off:\n\n{link}\n\nIf you did not start a signup, you can ignore this email.",
 		'ONBOARDING_MAIL_RESUME_SUBJECT' => 'Your {org} membership signup',
-		'ONBOARDING_MAIL_TRAINED_BODY' => "Hi {firstname},\n\nThanks for your training fee. You are now on record as trained to use the {tool} ({zone}).\n\nYou can check what you are trained on at any time: {lookup_url}",
-		'ONBOARDING_MAIL_TRAINED_SUBJECT' => 'You are trained on the {tool}',
 		'ONBOARDING_MAIL_WELCOME_BODY' => "Hi {firstname},\n\nYour dues payment came through and your membership is active. Someone from the membership team will be in touch about your badge.",
 		'ONBOARDING_MAIL_WELCOME_SUBJECT' => 'Welcome to {org}',
 	);

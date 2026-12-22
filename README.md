@@ -96,11 +96,6 @@ Keep the EMailing module on even if the updates are sent by another program (CGW
 from the Content Studio): with it off, Dolibarr's REST API ignores the opt-out (`no_email`)
 without an error, and a later import would put people who unsubscribed back on the list.
 
-**Import email list** on the setup page takes an old list: the website's subscriber CSV, or
-a subscriber export from an old site. Paste it, press Check to preview, then Import. Only an
-`email` column is needed; a name and a signup date are kept when present. Addresses that
-unsubscribed are skipped, and running it twice adds nobody twice.
-
 This needs the **Tags/Categories** module, which is now enabled along with this one. On an
 existing install, enable Tags/Categories and EMailing by hand.
 
@@ -133,12 +128,8 @@ This is a Dolibarr module, not a container. It lives inside the Dolibarr you alr
      be reachable from the internet for this. Without it the hourly sync still works.
    - The waiver and agreement start with placeholder wording. Replace them when the real
      text is ready; people who signed the old wording keep a copy of what they signed.
-4. **Import existing members** (button on the setup page): paste the member roster, press
-   Check to preview, then Import. A person whose member record already exists (for example
-   one created by the CGWManagement import scripts) is linked, not duplicated, and whatever
-   is already on their card is kept.
-5. Give the membership team the three permissions under Users and Groups.
-6. On the website Worker, set the secrets `DOLIBARR_URL` (Dolibarr's public address) and
+4. Give the membership team the three permissions under Users and Groups.
+5. On the website Worker, set the secrets `DOLIBARR_URL` (Dolibarr's public address) and
    `DOLIBARR_API_KEY` (the "Key for the website" on the setup page). If that public address
    is not Dolibarr's own (for example a tunnel hostname that Bot Fight Mode leaves alone),
    also enter it as "This Dolibarr's public address" on the setup page, so the hint there
@@ -196,7 +187,7 @@ lists the groups, runs one of them (`bash e2e-group.sh money`) or all of them in
 requests the sandbox runs the Dolibarr release the TrueNAS runs (`.github/scan-images.txt`);
 the weekly run adds `latest` and 19.0.4. `sandbox/e2e.mjs` runs first in each group: signup, drawn signatures, payment, duplicate webhooks, a missed webhook caught by
 the sync, cancellation, reminders, lapse, rejoining, cleanup of abandoned signups, the
-Connect Givebutter button, the legacy import, and the deadline reminders (weekly reminders,
+Connect Givebutter button, and the deadline reminders (weekly reminders,
 escalation, the mark-complete link, next year's copy). `sandbox/e2e-training.mjs` walks training bookings: a tool and trainer, new, non-member, member and under-18 trainees, signing, holds, payments matched after Givebutter's fee, the trainer's and trainee's email buttons, refunds, no-shows, unconfirmed sessions, closed days, free trainings, a group class, the masked lookup and a new waiver version. `sandbox/e2e-vote.mjs` runs a member vote from the officers' email links: notice, running for seats, floor nominations, opening at the meeting, the 30-day and full-member rules, the secret ballot, resending a ballot, counting with quorum, two-thirds and a tiebreak, GitHub tagging and posting (on a fake GitHub), a practice vote and the reminder schedule. `sandbox/e2e-filing.mjs` runs a yearly filing from the treasurer's email links: the start day, weekly reminders, uploads sorted by month, a reconciled month, marking a report none, All uploaded, the 990-N values and gross receipts, the board's escalation, the questions box, and both filings done. `sandbox/e2e-reconcile.mjs` reconciles a bank export with junk above the columns, a card export with the signs reversed, PayPal-style payments with fees, OFX, refused files, a person's decisions, and the PayPal account from the fake PayPal. `sandbox/e2e-requests.mjs` runs training requests: the Zone Boss and an appointed trainer, Thursday nights a day ahead and closed nights skipped, paying from the tab (short, then enough), on Venmo (matched by the note) and on Givebutter, a full night, a trainer taking a night's requests on Discord for everyone waiting, no trainer in time, moving to another night, a trainer dropping out and another taking over, a tab refund, too young, the open-night "Start a training now" card, and after the night trained (with shop orientation recorded and `qualified()`), not ready yet and no refund after it. `sandbox/e2e-spot.mjs` runs on-the-spot trainings: the trainer's link (only for a trainer trained on the tool), the refusals, a trainee saying no, three at most, someone new signing and paying, a member at the member price, the trainer recording it or saying it did not happen, and a request expiring. `sandbox/e2e-plaid.mjs` connects a bank on a fake Plaid, feeds its accounts, reads transactions into reconciling (matched, pending, taken back), handles the bank wanting the login again, and disconnects. `sandbox/e2e-security.mjs` disables the logins of an officer who loses the tag and a member whose membership ends (after a warning, and not when put right in time), deletes bank data past 7 years, and runs the yearly access review from its email to its done link. `sandbox/e2e-access.mjs` checks access requests stay hidden while off, then edits the Access services catalogue through its page (new, edit, refused input, delete), gives and takes a service through the fake provisioner (pause, resume, remove, a failure) and reads the log. `sandbox/e2e-authentik.mjs` runs the authentik provisioner against a fake authentik (`sandbox/mock-authentik.js`): the connection check, adding once, pause, resume and remove, finding someone again by the stored id, invitations for someone with no account (reused, then one carrying two groups, never logged, then signing up), `cgw-admin`/`cgw-board` and unlisted groups refused before any call, authentik's 403, a retryable 503, a refused token, the member card's Access tab, and the keys' rotate-by dates and weekly reminders. `sandbox/e2e-access-requests.mjs` asks for access through the request page (a link only to a member card, the same answer for any email, the limits), approves by email link (opening decides nothing), with two approvals, by an administrator and on Discord, rejects with a reason, refuses deciding your own request and a lapsed member asking, withdraws, retries a grant that failed, imports a group's members, and runs the nightly check: dry run, warn, renew in time, the circuit breaker, pause, resume on renewal, removal after 90 days, a stale sync, and automatic and role services. `sandbox/e2e-givebutter-bank.mjs` enters Givebutter payments on a bank account: dues linked to the member and subscription, a fee the payer covered, a donation, a training fee and a tab top-up on their accounts, no double entries from the webhook and the sync, an entry typed in by hand used instead of a new one, the catch-up (preview, claiming older entries, entering what was missed), a Givebutter export that only ticks them off, a refund and a partial refund, and the daily Givebutter reconciling (payments, the refund and typed-in interest; a payout into the wallet is not a line). CI also checks that the staff pages render
 and runs a signup through the real website.
 
@@ -393,9 +384,6 @@ team is emailed. Approving takes $50 off their credit and names the Givebutter d
 to refund; refund it in the Givebutter dashboard, then press **Mark refunded**; the trainer
 is emailed. **Void** on a training (refunded, or entered by mistake) reverses its shares and
 removes the tag if nothing else covers that tool.
-
-Payments for the old pay-after-training registrations (`action=trainingstart`) are still
-recorded straight away, so a website not yet updated keeps working.
 
 ### Zone budgets and purchases
 
@@ -1385,6 +1373,13 @@ token for votes) with the day it was put in and a **Rotate by** date. Saving a n
 (rotate by a year later); the date can be changed there, and an empty date means no reminder.
 From 14 days before the date the daily job emails the security owner, once a week, until a new
 key is saved. Keys put in before 0.39 show "not noted" until replaced or given a date.
+
+### Updating to 0.43
+
+Removes code nothing uses any more: registering for a training before paying (the
+website's old page, `action=trainingstart`), the member roster and email list imports,
+and the daily step that undid end dates held by versions 0.8.2 to 0.10. Recorded trainings
+and their credits stay as they are, and the old registrations table is left in the database.
 
 ### Updating to 0.42
 
