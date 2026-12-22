@@ -18,8 +18,8 @@ require_once DOL_DOCUMENT_ROOT.'/core/lib/geturl.lib.php';
 class OnboardingSelfUpdate
 {
 	/** Where the module comes from */
-	const ZIP_URL = 'https://github.com/ColumbiaGadgetWorks/dolibarr-onboarding/archive/refs/heads/main.zip';
-	const VERSION_URL = 'https://raw.githubusercontent.com/ColumbiaGadgetWorks/dolibarr-onboarding/main/core/modules/modOnboarding.class.php';
+	const ZIP_URL = 'https://github.com/ColumbiaGadgetWorks/dolibarr-cgw/archive/refs/heads/main.zip';
+	const VERSION_URL = 'https://raw.githubusercontent.com/ColumbiaGadgetWorks/dolibarr-cgw/main/core/modules/modOnboarding.class.php';
 
 	/** @var DoliDB */
 	public $db;

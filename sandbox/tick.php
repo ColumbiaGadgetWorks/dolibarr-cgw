@@ -275,7 +275,7 @@ if ($job == 'daily') {
 			if ($rel == 'core/modules/modOnboarding.class.php') {
 				$body = preg_replace("/\\\$this->version = '[^']*'/", "\\\$this->version = '9.9.9'", $body);
 			}
-			$zip->addFromString('dolibarr-onboarding-main/'.$rel, $body);
+			$zip->addFromString('dolibarr-cgw-main/'.$rel, $body);
 		}
 		$zip->close();
 		$r = $su->install($zipPath, $target);

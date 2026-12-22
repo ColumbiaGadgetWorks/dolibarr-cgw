@@ -1,4 +1,4 @@
-# dolibarr-onboarding
+# dolibarr-cgw
 
 A Dolibarr module for Columbia Gadget Works. It is the record behind the website's
 membership signup: who has signed the waiver and the agreement, who has uploaded an ID,
@@ -107,7 +107,7 @@ This is a Dolibarr module, not a container. It lives inside the Dolibarr you alr
    With the official Docker image, from the Docker host:
 
    ```bash
-   docker exec dolibarr sh -c 'cd /var/www/html/custom && curl -sL https://github.com/ColumbiaGadgetWorks/dolibarr-onboarding/archive/refs/heads/main.tar.gz | tar xz && rm -rf onboarding && mv dolibarr-onboarding-main onboarding && chown -R www-data:www-data onboarding'
+   docker exec dolibarr sh -c 'cd /var/www/html/custom && curl -sL https://github.com/ColumbiaGadgetWorks/dolibarr-cgw/archive/refs/heads/main.tar.gz | tar xz && rm -rf onboarding && mv dolibarr-cgw-main onboarding && chown -R www-data:www-data onboarding'
    ```
 
    Replace the first `dolibarr` with your container's name. After this first install, update

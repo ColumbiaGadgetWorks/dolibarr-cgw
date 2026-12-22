@@ -58,7 +58,7 @@ class OnboardingSecurity
 	const ISSUES_FAILING = 'ONBOARDING_SECURITY_ISSUES_FAILING';
 
 	/** The repository the monthly security scan files its issues in. */
-	const ISSUES_REPO = 'ColumbiaGadgetWorks/dolibarr-onboarding';
+	const ISSUES_REPO = 'ColumbiaGadgetWorks/dolibarr-cgw';
 
 	/** Days a critical or high finding may wait (the policy, section 4). */
 	const PATCH_DAYS = 14;
