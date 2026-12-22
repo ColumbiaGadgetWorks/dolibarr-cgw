@@ -64,33 +64,6 @@ class OnboardingDues
 	}
 
 	/**
-	 * Undo the old "held as paid" end dates (0.8.2 to 0.10.x held PayPal and
-	 * Legacy members' end date at tomorrow while PayPal data was missing): a
-	 * member whose end date is later than their newest subscription gets the
-	 * subscription's end back. Now that PayPal payments come in by themselves,
-	 * the end date is simply what was paid.
-	 *
-	 * @return int Members changed
-	 */
-	public function restoreEndDates()
-	{
-		$p = $this->db->prefix();
-		$sql = "SELECT a.rowid, MAX(s.datef) AS paidto FROM ".$p."adherent AS a INNER JOIN ".$p."subscription AS s ON s.fk_adherent = a.rowid";
-		$sql .= " LEFT JOIN ".$p."adherent_extrafields AS e ON e.fk_object = a.rowid LEFT JOIN ".$p."adherent_type AS t ON t.rowid = a.fk_adherent_type";
-		$sql .= " WHERE a.entity IN (".getEntity('adherent').") AND (e.payment_channel = 'PayPal' OR LOWER(t.libelle) = 'legacy' OR COALESCE(e.payment_channel, '') = '')";
-		$sql .= " GROUP BY a.rowid, a.datefin HAVING a.datefin > MAX(s.datef)";
-		$res = $this->db->query($sql);
-		$rows = array();
-		while ($res && ($obj = $this->db->fetch_object($res))) {
-			$rows[] = $obj;
-		}
-		foreach ($rows as $obj) {
-			$this->db->query("UPDATE ".$p."adherent SET datefin = '".$this->db->escape($obj->paidto)."' WHERE rowid = ".((int) $obj->rowid));
-		}
-		return count($rows);
-	}
-
-	/**
 	 * PayPal members added before the signup form have no applicant row, which
 	 * is what reminders and lapses work from. Make one for each.
 	 *
@@ -151,7 +124,6 @@ class OnboardingDues
 		$lapsed = 0;
 		$cleared = 0;
 		$repaired = $this->svc->givebutter()->repairPeriods();
-		$restored = $this->restoreEndDates();
 		$this->ensurePaypalApplicants();
 		// PayPal members are judged only while the PayPal sync is up to date: a
 		// broken sync must not look like everyone stopped paying.
@@ -239,7 +211,7 @@ class OnboardingDues
 				$sent++;
 			}
 		}
-		return $sent.' reminders sent, '.($failed ? $failed.' reminders failed to send, ' : '').$lapsed.' members marked non-paying, '.$cleared.' false payment problems cleared, '.$repaired.' dues periods lengthened to the next charge'.($restored ? ', '.$restored.' held end dates put back' : '');
+		return $sent.' reminders sent, '.($failed ? $failed.' reminders failed to send, ' : '').$lapsed.' members marked non-paying, '.$cleared.' false payment problems cleared, '.$repaired.' dues periods lengthened to the next charge';
 	}
 
 	/**

@@ -73,15 +73,13 @@ class OnboardingCron
 	public function daily()
 	{
 		$svc = new OnboardingService($this->db);
-		dol_include_once('/onboarding/class/training.class.php');
-		$training = new OnboardingTraining($this->db, $svc);
 		dol_include_once('/onboarding/class/purchase.class.php');
 		$purchase = new OnboardingPurchase($this->db, $svc);
 		dol_include_once('/onboarding/class/mailgate.class.php');
 		$gate = new OnboardingMailGate($this->db);
 		dol_include_once('/onboarding/class/tab.class.php');
 		$tab = new OnboardingTab($this->db, $svc);
-		$this->output = $svc->dues()->dunning().'; '.$svc->signup()->cleanup().'; '.$svc->copyAllToMembers().'; '.$training->expireRegistrations().'; '.$purchase->purge().'; '.$svc->fetchDocs().'; '.$gate->daily().'; '.$tab->daily();
+		$this->output = $svc->dues()->dunning().'; '.$svc->signup()->cleanup().'; '.$svc->copyAllToMembers().'; '.$purchase->purge().'; '.$svc->fetchDocs().'; '.$gate->daily().'; '.$tab->daily();
 		dol_include_once('/onboarding/class/filing.class.php');
 		try {
 			$this->output .= '; '.(new OnboardingFiling($this->db, $svc))->run();

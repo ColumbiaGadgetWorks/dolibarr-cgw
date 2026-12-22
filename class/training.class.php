@@ -73,31 +73,6 @@ class OnboardingTraining
 		return max(0, min(100, $pct)) / 100;
 	}
 
-	/**
-	 * Lowercase, punctuation to spaces, single spaces. "Jim  O'Neil" -> "jim o neil".
-	 *
-	 * @param string $s Text
-	 * @return string
-	 */
-	public static function norm($s)
-	{
-		$s = strtolower(trim((string) $s));
-		$s = preg_replace('/[^a-z0-9@.#_-]+/', ' ', $s);
-		return trim(preg_replace('/\s+/', ' ', $s));
-	}
-
-	/**
-	 * "Machining (Mill, Lathe)" -> "Machining".
-	 *
-	 * @param string $answer Answer text
-	 * @return string
-	 */
-	public static function zoneName($answer)
-	{
-		$zone = trim(preg_replace('/\s*\(.*$/', '', (string) $answer));
-		return $zone !== '' ? dol_trunc($zone, 100, 'right', 'UTF-8', 1) : 'Unassigned';
-	}
-
 	// ---------------------------------------------------------------- recording
 
 	/**
@@ -105,10 +80,8 @@ class OnboardingTraining
 	 *
 	 * Normally it pays for a booking made on the website's booking page, found
 	 * by the email and the amount (see OnboardingBooking::matchPayment); the
-	 * training itself is recorded later, when the trainer says it happened. A
-	 * payment for a registration from the old pay-after-training page is still
-	 * recorded straight away. Anything else waits on the Trainings page for the
-	 * secretary to link it.
+	 * training itself is recorded later, when the trainer says it happened. Anything
+	 * else waits on the Trainings page for the secretary to link it.
 	 *
 	 * @param array $t TransactionResource, already known to be succeeded
 	 * @return string What was done, for the log
@@ -166,30 +139,22 @@ class OnboardingTraining
 			return 'duplicate'; // Lost a race with another delivery.
 		}
 
-		$reg = $this->findRegistration($email, $amount);
-		if (!$reg) {
-			// A booking from the same email at another price: the payer changed the amount at checkout.
-			$since = $this->db->idate(OnboardingService::now() - 86400);
-			$near = $booking->bookingsWhere("email = '".$this->db->escape($email)."' AND gb_transaction_id IS NULL AND (status = 'held' OR (status = 'expired' AND hold_until >= '".$since."'))", 'b.rowid DESC');
-			if ($near) {
-				$v = array_merge($booking->vars($near[0], 'staff'), array('paid_now' => price($amount), 'tx' => $txid));
-				$booking->mailTpl('wrong_amount', $email, array_merge($booking->vars($near[0]), array('paid_now' => price($amount))));
-				$booking->mailTpl('staff_wrong_amount', $booking->staffEmails(), $v);
-				return 'training '.$id.' paid without a booking: '.price($amount).' for '.$near[0]->ref.', which costs '.price($near[0]->price);
-			}
+		// A booking from the same email at another price: the payer changed the amount at checkout.
+		$since = $this->db->idate(OnboardingService::now() - 86400);
+		$near = $booking->bookingsWhere("email = '".$this->db->escape($email)."' AND gb_transaction_id IS NULL AND (status = 'held' OR (status = 'expired' AND hold_until >= '".$since."'))", 'b.rowid DESC');
+		if ($near) {
+			$v = array_merge($booking->vars($near[0], 'staff'), array('paid_now' => price($amount), 'tx' => $txid));
+			$booking->mailTpl('wrong_amount', $email, array_merge($booking->vars($near[0]), array('paid_now' => price($amount))));
+			$booking->mailTpl('staff_wrong_amount', $booking->staffEmails(), $v);
+			return 'training '.$id.' paid without a booking: '.price($amount).' for '.$near[0]->ref.', which costs '.price($near[0]->price);
 		}
-		if (!$reg || !$this->apply($id, $reg)) {
-			$booking->mailTpl('staff_unmatched', $booking->staffEmails(), array(
-				'who' => trim($trunc('first_name', 100).' '.$trunc('last_name', 100)).' <'.$email.'>',
-				'paid' => price($amount),
-				'tx' => $txid,
-				'card' => dol_buildpath('/onboarding/trainings.php', 2),
-			));
-			return 'training '.$id.' paid without a booking';
-		}
-		$res = $this->db->query("SELECT status, trainer_name FROM ".$table." WHERE rowid = ".$id);
-		$row = $res ? $this->db->fetch_object($res) : null;
-		return 'training '.$id.' recorded'.($row && $row->status == 'trainer_unmatched' ? ', trainer "'.$row->trainer_name.'" not matched' : '');
+		$booking->mailTpl('staff_unmatched', $booking->staffEmails(), array(
+			'who' => trim($trunc('first_name', 100).' '.$trunc('last_name', 100)).' <'.$email.'>',
+			'paid' => price($amount),
+			'tx' => $txid,
+			'card' => dol_buildpath('/onboarding/trainings.php', 2),
+		));
+		return 'training '.$id.' paid without a booking';
 	}
 
 	/**
@@ -287,71 +252,6 @@ class OnboardingTraining
 	}
 
 	/**
-	 * Fill in a paid training from its registration (or the checkout answers),
-	 * split the fee, tag and email the trainee.
-	 *
-	 * @param int $id Training row
-	 * @param object $reg Registration row, or answers with rowid 0
-	 * @return bool Applied (false if the registration was claimed by another payment)
-	 */
-	private function apply($id, $reg)
-	{
-		$table = $this->db->prefix().'onboarding_training';
-		if ($reg->rowid) {
-			$claim = $this->db->query("UPDATE ".$this->db->prefix()."onboarding_training_reg SET status = 'paid', fk_training = ".((int) $id)." WHERE rowid = ".((int) $reg->rowid)." AND status = 'waiting'");
-			if (!$claim || $this->db->affected_rows($claim) < 1) {
-				return false;
-			}
-		}
-		// The trainee is the person who registered, even if someone else paid.
-		if (!empty($reg->email)) {
-			$member = $this->memberByEmail($reg->email);
-			$this->db->query("UPDATE ".$table." SET email = '".$this->db->escape($reg->email)."', firstname = '".$this->db->escape((string) $reg->firstname)."', lastname = '".$this->db->escape((string) $reg->lastname)."', fk_adherent = ".($member ? (int) $member : 'NULL')." WHERE rowid = ".((int) $id));
-		}
-		$res = $this->db->query("SELECT * FROM ".$table." WHERE rowid = ".((int) $id));
-		$tr = $res ? $this->db->fetch_object($res) : null;
-		if (!$tr) {
-			return false;
-		}
-		$trainer = $this->memberByCode($reg->trainer_member);
-		if (!$trainer) {
-			$trainer = $this->matchTrainer($reg->trainer_name);
-		}
-		// Split what arrived, after Givebutter's fee.
-		$net = $tr->amount_net !== null ? (float) $tr->amount_net : (float) $tr->amount;
-		$trainerAmount = round($net * self::trainerShare(), 2);
-		$zoneAmount = round($net - $trainerAmount, 2);
-		$tool = dol_trunc((string) $reg->tool, 150, 'right', 'UTF-8', 1);
-		$zone = dol_trunc((string) $reg->zone, 100, 'right', 'UTF-8', 1);
-		$trainerName = dol_trunc((string) $reg->trainer_name, 150, 'right', 'UTF-8', 1);
-		$this->db->query("UPDATE ".$table." SET zone = '".$this->db->escape($zone)."', tool = '".$this->db->escape($tool)."', trainer_name = '".$this->db->escape($trainerName)."', fk_trainer = ".($trainer ? (int) $trainer : 'NULL').", zone_amount = ".price2num($zoneAmount).", trainer_amount = ".price2num($trainerAmount).", status = '".($trainer ? 'recorded' : 'trainer_unmatched')."' WHERE rowid = ".((int) $id));
-
-		$this->post('zone', $zone, $zoneAmount, 'training', $id, 'Training fee, '.$tool);
-		if ($trainer) {
-			$this->postTrainerShare($id);
-		}
-		$this->markTrained($tr->email, (int) $tr->fk_adherent, $tool);
-
-		$first = (string) $tr->firstname;
-		if ($first === '' && !empty($reg->firstname)) {
-			$first = (string) $reg->firstname;
-		}
-		$this->svc->mail(
-			$tr->email,
-			strtr(OnboardingMails::text('ONBOARDING_MAIL_TRAINED_SUBJECT'), array('{tool}' => $tool)),
-			strtr(OnboardingMails::text('ONBOARDING_MAIL_TRAINED_BODY'), array(
-				'{firstname}' => $first !== '' ? $first : 'there',
-				'{tool}' => $tool,
-				'{zone}' => $zone,
-				'{trainer}' => $trainerName,
-				'{lookup_url}' => getDolGlobalString('ONBOARDING_TRAINING_LOOKUP_URL', '(ask a member of staff)'),
-				'{org}' => getDolGlobalString('MAIN_INFO_SOCIETE_NOM', 'the makerspace'),
-			))
-		);
-		return true;
-	}
-
-	/**
 	 * Add a ledger row. A training's share is posted once per account type.
 	 *
 	 * @param string $type zone or trainer
@@ -412,24 +312,6 @@ class OnboardingTraining
 		return $out;
 	}
 
-	/**
-	 * Credit a training's trainer share, then see whether a dues credit is due.
-	 *
-	 * @param int $trainingId Training row with fk_trainer set
-	 * @return void
-	 */
-	public function postTrainerShare($trainingId)
-	{
-		$res = $this->db->query("SELECT * FROM ".$this->db->prefix()."onboarding_training WHERE rowid = ".((int) $trainingId));
-		$tr = $res ? $this->db->fetch_object($res) : null;
-		if (!$tr || !$tr->fk_trainer) {
-			return;
-		}
-		if ($this->post('trainer', (int) $tr->fk_trainer, (float) $tr->trainer_amount, 'training', (int) $tr->rowid, 'Trained '.trim($tr->firstname.' '.$tr->lastname).' on '.$tr->tool)) {
-			$this->checkCredit((int) $tr->fk_trainer);
-		}
-	}
-
 	// ---------------------------------------------------------------- people
 
 	/**
@@ -451,37 +333,6 @@ class OnboardingTraining
 	}
 
 	/**
-	 * The member a typed trainer name refers to. A name matched by hand before
-	 * is remembered; otherwise it must equal exactly one member's full name,
-	 * Discord handle, badge code or email.
-	 *
-	 * @param string $typed Name typed at checkout
-	 * @return int Member id, 0 if no single match
-	 */
-	public function matchTrainer($typed)
-	{
-		global $conf;
-		$n = self::norm($typed);
-		if ($n === '') {
-			return 0;
-		}
-		$res = $this->db->query("SELECT trainer_name, fk_trainer FROM ".$this->db->prefix()."onboarding_training WHERE entity = ".((int) $conf->entity)." AND fk_trainer IS NOT NULL ORDER BY rowid DESC LIMIT 2000");
-		while ($res && ($obj = $this->db->fetch_object($res))) {
-			if (self::norm($obj->trainer_name) === $n) {
-				return (int) $obj->fk_trainer;
-			}
-		}
-		$found = array();
-		foreach ($this->members() as $m) {
-			$keys = array(self::norm($m->firstname.' '.$m->lastname), self::norm($m->email), self::norm($m->discord_handle), self::norm($m->member_code));
-			if (in_array($n, array_filter($keys), true)) {
-				$found[(int) $m->rowid] = true;
-			}
-		}
-		return count($found) == 1 ? (int) key($found) : 0;
-	}
-
-	/**
 	 * @return object[] Members who are not excluded, for matching and pickers
 	 */
 	public function members()
@@ -495,42 +346,6 @@ class OnboardingTraining
 			$out[] = $obj;
 		}
 		return $out;
-	}
-
-	/**
-	 * Give a training (and every other unmatched one typed with the same name)
-	 * its trainer, and credit them.
-	 *
-	 * @param int $trainingId Training row
-	 * @param int $memberId Trainer's member id
-	 * @return int Trainings matched
-	 */
-	public function assignTrainer($trainingId, $memberId)
-	{
-		global $conf;
-		$table = $this->db->prefix().'onboarding_training';
-		$res = $this->db->query("SELECT trainer_name FROM ".$table." WHERE rowid = ".((int) $trainingId)." AND entity = ".((int) $conf->entity));
-		$tr = $res ? $this->db->fetch_object($res) : null;
-		if (!$tr || $memberId <= 0) {
-			return 0;
-		}
-		$n = self::norm($tr->trainer_name);
-		$ids = array();
-		$res = $this->db->query("SELECT rowid, trainer_name FROM ".$table." WHERE entity = ".((int) $conf->entity)." AND status = 'trainer_unmatched'");
-		while ($res && ($obj = $this->db->fetch_object($res))) {
-			if ((int) $obj->rowid == (int) $trainingId || ($n !== '' && self::norm($obj->trainer_name) === $n)) {
-				$ids[] = (int) $obj->rowid;
-			}
-		}
-		$done = 0;
-		foreach ($ids as $id) {
-			$up = $this->db->query("UPDATE ".$table." SET fk_trainer = ".((int) $memberId).", status = 'recorded' WHERE rowid = ".$id." AND status = 'trainer_unmatched'");
-			if ($up && $this->db->affected_rows($up) > 0) {
-				$this->postTrainerShare($id);
-				$done++;
-			}
-		}
-		return $done;
 	}
 
 	/**
@@ -795,113 +610,6 @@ class OnboardingTraining
 		return array_keys($out);
 	}
 
-	/**
-	 * @param string $code Badge code (member_code)
-	 * @return int Member with that badge code, 0 if none
-	 */
-	public function memberByCode($code)
-	{
-		$code = trim((string) $code);
-		if ($code === '') {
-			return 0;
-		}
-		$res = $this->db->query("SELECT fk_object FROM ".$this->db->prefix()."adherent_extrafields WHERE member_code = '".$this->db->escape($code)."' LIMIT 1");
-		$obj = $res ? $this->db->fetch_object($res) : null;
-		return $obj ? (int) $obj->fk_object : 0;
-	}
-
-	// ---------------------------------------------------------------- registrations
-
-	/**
-	 * A training registered on the website before payment (action=trainingstart).
-	 * The website has already checked the tool and trainer against the catalog.
-	 *
-	 * @param array<string,mixed> $in email, firstname, lastname, tool_id, tool, zone, fee, trainer_id, trainer_name, trainer_member, ip
-	 * @return array<string,mixed>
-	 */
-	public function register($in)
-	{
-		global $conf;
-		$get = function ($k, $max) use ($in) {
-			return dol_trunc(trim((string) (isset($in[$k]) ? $in[$k] : '')), $max, 'right', 'UTF-8', 1);
-		};
-		$email = OnboardingService::cleanEmail($get('email', 255));
-		if (!preg_match('/^[^@\s]+@[^@\s]+\.[^@\s]+$/', $email) || $get('tool', 150) === '' || $get('zone', 100) === '' || $get('trainer_name', 150) === '') {
-			return array('ok' => false, 'error' => 'invalid', 'http' => 400);
-		}
-		$fee = isset($in['fee']) && is_numeric($in['fee']) ? (float) $in['fee'] : 0;
-		$cols = array('entity' => (int) $conf->entity, 'email' => $email);
-		foreach (array('firstname' => 100, 'lastname' => 100, 'tool_id' => 100, 'tool' => 150, 'zone' => 100, 'trainer_id' => 100, 'trainer_name' => 150, 'trainer_member' => 64, 'ip' => 64) as $k => $max) {
-			$cols[$k] = $get($k, $max);
-		}
-		$cols += array('fee' => (float) price2num($fee), 'status' => 'waiting', 'datec' => $this->db->idate(OnboardingService::now()));
-		$id = OnboardingSql::insert($this->db, 'onboarding_training_reg', $cols);
-		if (!$id) {
-			return array('ok' => false, 'error' => 'save', 'http' => 500);
-		}
-		return array('ok' => true, 'id' => $id);
-	}
-
-	/**
-	 * The waiting registration a payment belongs to: same email, from the last
-	 * 14 days, preferring one whose fee equals the amount paid, then the newest.
-	 *
-	 * @param string $email Email used at checkout
-	 * @param float $amount Amount paid
-	 * @return object|null
-	 */
-	public function findRegistration($email, $amount)
-	{
-		global $conf;
-		if ($email === '') {
-			return null;
-		}
-		$since = $this->db->idate(OnboardingService::now() - 14 * 86400);
-		$res = $this->db->query("SELECT * FROM ".$this->db->prefix()."onboarding_training_reg WHERE entity = ".((int) $conf->entity)." AND status = 'waiting' AND email = '".$this->db->escape($email)."' AND datec >= '".$since."' ORDER BY (ABS(fee - ".price2num((float) $amount).") < 0.005) DESC, datec DESC LIMIT 1");
-		return $res ? ($this->db->fetch_object($res) ?: null) : null;
-	}
-
-	/**
-	 * @param int $id Registration
-	 * @return object|null
-	 */
-	public function registration($id)
-	{
-		global $conf;
-		$res = $this->db->query("SELECT * FROM ".$this->db->prefix()."onboarding_training_reg WHERE rowid = ".((int) $id)." AND entity = ".((int) $conf->entity));
-		return $res ? ($this->db->fetch_object($res) ?: null) : null;
-	}
-
-	/**
-	 * Give a payment that arrived without a registration the registration it
-	 * belongs to (the payer used another email, for instance).
-	 *
-	 * @param int $trainingId Training row with status unregistered
-	 * @param int $regId Waiting registration
-	 * @return string Result for the page
-	 */
-	public function linkRegistration($trainingId, $regId)
-	{
-		global $conf;
-		$reg = $this->registration($regId);
-		$res = $this->db->query("SELECT rowid FROM ".$this->db->prefix()."onboarding_training WHERE rowid = ".((int) $trainingId)." AND entity = ".((int) $conf->entity)." AND status = 'unregistered'");
-		if (!$reg || $reg->status != 'waiting' || !$res || !$this->db->fetch_object($res)) {
-			return 'Pick a payment without a registration and a registration that is still waiting.';
-		}
-		return $this->apply((int) $trainingId, $reg) ? 'Linked: '.$reg->tool.' for '.trim($reg->firstname.' '.$reg->lastname).'.' : 'That registration was just used by another payment.';
-	}
-
-	/**
-	 * Mark registrations nobody paid for within 14 days as expired.
-	 *
-	 * @return string Summary
-	 */
-	public function expireRegistrations()
-	{
-		global $conf;
-		$res = $this->db->query("UPDATE ".$this->db->prefix()."onboarding_training_reg SET status = 'expired' WHERE entity = ".((int) $conf->entity)." AND status = 'waiting' AND datec < '".$this->db->idate(OnboardingService::now() - 14 * 86400)."'");
-		return ($res ? $this->db->affected_rows($res) : 0).' unpaid training registrations expired';
-	}
 
 	// ---------------------------------------------------------------- dues credit
 
