@@ -5,9 +5,9 @@ updates once a day. Dolibarr keeps the last one per server and tells the people
 chosen on **Members → Onboarding → Servers** (or **CGW → Onboarding → Servers**):
 
 - every week, on the day and hour set there, a summary of the servers that need
-  something (nothing is sent when all are up to date);
-- right away when a server reports security updates, and when one has not
-  reported for the set number of days (then once more when it reports again).
+  something, security updates included (nothing is sent when all are up to date);
+- right away when a server has not reported for the set number of days (then
+  once more when it reports again).
 
 They are emailed (the members of the chosen user group), and the notice is also
 posted in the Discord Alerts thread when that is ticked.

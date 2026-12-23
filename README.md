@@ -1447,7 +1447,7 @@ The same page sets who is told and when:
 - **Not reporting after**: days without a report before they are told the server has stopped
   reporting (and told again when it is back).
 
-Security updates are told right away, once, until they are installed. The hourly job
+Security updates are marked in the weekly summary; they send no notice of their own. The hourly job
 "Onboarding: server updates" does the not-reporting check and the weekly summary; a server
 needing something also shows under Needs attention. **Send me this week's summary** sends it
 only to the person pressing it, whatever the day.

@@ -9,9 +9,10 @@
  * reads what they send.
  *
  * Who hears about it, and when, is set on the Servers page (servers.php):
- * - a weekly summary on the chosen day, only when a server needs something;
- * - right away when a server reports security updates, and when one stops
- *   reporting (and once more when it reports again).
+ * - a weekly summary on the chosen day, only when a server needs something
+ *   (security updates wait for it too);
+ * - right away when a server stops reporting (and once more when it reports
+ *   again).
  * Notices go by email to the members of the chosen user group, and also to the
  * Discord Alerts thread when that is ticked.
  */
@@ -374,8 +375,8 @@ class OnboardingServers
 	}
 
 	/**
-	 * Keep a report, and tell people what changed: security updates that were
-	 * not there before, or a server that was silent reporting again.
+	 * Keep a report, and tell people when a server that was silent reports again.
+	 * Waiting updates, security ones included, are told in the weekly summary.
 	 *
 	 * @param object $s The server (checked)
 	 * @param array $in The report: os, pending, security, reboot, important, apps, last_update, note
@@ -397,18 +398,11 @@ class OnboardingServers
 			'note' => self::clean(isset($in['note']) ? $in['note'] : '', 500),
 		);
 		$was = $s->flags;
-		$flags = array_values(array_diff($was, array('silent')));
+		$flags = array_values(array_diff($was, array('silent', 'security'))); // 'security' was kept before 0.43.2
 		$told = array();
 		if (in_array('silent', $was, true)) {
 			$this->notify($s->label.' is reporting again', $s->label.' ('.$s->ref.') sent its update report again after being silent.'."\n\n".$this->describe($s, $r));
 			$told[] = 'back';
-		}
-		if ($r['security'] > 0 && !in_array('security', $flags, true)) {
-			$this->notify('Security updates on '.$s->label, $s->label.' ('.$s->ref.') has '.$r['security'].' security update'.($r['security'] == 1 ? '' : 's').' waiting. Please install them soon.'."\n\n".$this->describe($s, $r));
-			$flags[] = 'security';
-			$told[] = 'security';
-		} elseif ($r['security'] <= 0) {
-			$flags = array_values(array_diff($flags, array('security')));
 		}
 		$sql = "UPDATE ".$this->db->prefix()."onboarding_server SET report = '".$this->db->escape(json_encode($r))."', reported_at = '".$this->db->idate($now)."', notified = '".$this->db->escape(implode(',', $flags))."'"
 			." WHERE entity = ".((int) $conf->entity)." AND rowid = ".((int) $s->rowid);

@@ -2,7 +2,7 @@
 -- Each has its own key; its report script (servers/) signs every report with it.
 --   kind: truenas, arch, debian or other
 --   report: the last report as received, cleaned (JSON)
---   notified: what has been told and not yet cleared: security, silent (comma separated)
+--   notified: what has been told and not yet cleared: silent (comma separated)
 CREATE TABLE llx_onboarding_server(
 	rowid integer AUTO_INCREMENT PRIMARY KEY NOT NULL,
 	entity integer DEFAULT 1 NOT NULL,
