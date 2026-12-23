@@ -87,7 +87,7 @@ if ($post && $action == 'runnow') {
 $hidden = '<input type="hidden" name="token" value="'.newToken().'">';
 llxHeader('', 'Servers');
 print load_fiche_titre('Servers', '<a class="butAction" href="'.$_SERVER['PHP_SELF'].'?action=edit">New server</a>', 'technic');
-print '<p class="opacitymedium">The organization\'s servers send a report of their waiting updates once a day. Dolibarr holds no login to them: each one signs its report with its own key, made here. The people below are told every week when a server needs updates, and right away about security updates or a server that stops reporting.</p>';
+print '<p class="opacitymedium">The organization\'s servers send a report of their waiting updates once a day. Dolibarr holds no login to them: each one signs its report with its own key, made here. The people below are told every week when a server needs updates (security updates included), and right away only when a server stops reporting.</p>';
 
 // ---------------------------------------------------------------- the list
 print '<div class="div-table-responsive"><table class="noborder centpercent">';

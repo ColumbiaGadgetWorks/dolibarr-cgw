@@ -1,6 +1,6 @@
 // Server updates: only signed reports from a server with a key are kept; the
-// chosen group is told about security updates once, about a server that stops
-// reporting (and when it is back), and gets the weekly summary.
+// chosen group is told about a server that stops reporting (and when it is
+// back), and gets the weekly summary, which includes security updates.
 //
 //   node e2e-servers.mjs   (after e2e.mjs)
 import { composeExec } from './lib.mjs';
@@ -82,18 +82,17 @@ assert.ok(s.data.important[1].length <= 200, 'long lines are cut');
 assert.equal(s.data.note, 'bell here', 'no control characters');
 assert.equal(await count(g.email, 'Security updates on'), 0, 'nothing to say yet');
 
-step('security updates: told once, right away');
-assert.match((await send({ os: 'TrueNAS-25.10.9', pending: 1, security: 1, important: ['TrueNAS 25.10.10: fixes CVE-2026-1'] }, { key: KEY })).result, /told: security/);
-assert.equal(await count(g.email, `Security updates on TrueNAS ${stamp}`, 1), 1);
-assert.match(await text(g.email, `Security updates on TrueNAS ${stamp}`), /CVE-2026-1[\s\S]*servers\.php/);
-await send({ os: 'TrueNAS-25.10.9', pending: 1, security: 1 }, { key: KEY });
+step('security updates: no notice of their own, they wait for the weekly summary');
+assert.doesNotMatch((await send({ os: 'TrueNAS-25.10.9', pending: 1, security: 1, important: ['TrueNAS 25.10.10: fixes CVE-2026-1'] }, { key: KEY })).result, /told/);
 assert.equal(json('servers', 'show', REF).state, 'security');
+assert.deepEqual(json('servers', 'show', REF).flags, []);
 await sleep(1000);
-assert.equal(await count(g.email, `Security updates on TrueNAS ${stamp}`), 1, 'not again while they wait');
-await send({ os: 'TrueNAS-25.10.10', pending: 0, security: 0 }, { key: KEY });
-assert.equal(json('servers', 'show', REF).state, 'ok');
-await send({ os: 'TrueNAS-25.10.10', pending: 1, security: 2 }, { key: KEY });
-assert.equal(await count(g.email, `Security updates on TrueNAS ${stamp}`, 2), 2, 'new security updates after they were installed: told again');
+assert.equal((await mails(g.email)).length, 0, 'nobody is told right away');
+assert.match(tick('servers', 'run', '0', 'force'), /weekly summary sent/);
+const secDigest = await text(g.email, 'need');
+assert.match(secDigest, new RegExp(`TrueNAS ${stamp} \\(${REF}\\): Security updates waiting`));
+assert.match(secDigest, /CVE-2026-1[\s\S]*servers\.php/);
+const digests = await count(g.email, 'need', 1);
 
 step('a server that stops reporting: told once, and again when it is back');
 await send({ os: 'TrueNAS-25.10.10', pending: 3, security: 0, apps: ['wiki 1 -> 2'] }, { key: KEY });
@@ -109,6 +108,7 @@ assert.deepEqual(json('servers', 'show', REF).flags, []);
 
 step('the weekly summary lists what is waiting');
 assert.match(tick('servers', 'run', '0', 'force'), /weekly summary sent/);
+assert.equal(await count(g.email, 'need', digests + 1), digests + 1);
 const digest = await text(g.email, 'need');
 assert.match(digest, new RegExp(`TrueNAS ${stamp} \\(${REF}\\): Updates waiting`));
 assert.match(digest, /Updates waiting: 3/);
