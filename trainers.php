@@ -5,7 +5,7 @@
  * Who trains on each tool. The Boss of a tool's zone appoints trainers (the
  * President where a zone has no Boss); the Boss trains on their zone's tools
  * without being appointed. Trainers get the training requests for their tools
- * on Discord, and can start a training on the spot on open night.
+ * on Discord, and can start a training on the spot from the website.
  */
 
 $res = 0;
@@ -72,7 +72,7 @@ foreach ($sch->appointments() as $a) {
 
 llxHeader('', 'Trainers');
 print load_fiche_titre('Trainers', '', 'members');
-print '<p class="opacitymedium">Who may train people on each tool. The Boss of a zone trains on its tools and appoints other trainers; the President appoints where a zone has no Boss. A trainer must be a current member trained on the tool. Trainers get the training requests for their tools in the #training channel on Discord (or by email), and an open-night card to start a training on the spot.</p>';
+print '<p class="opacitymedium">Who may train people on each tool. The Boss of a zone trains on its tools and appoints other trainers; the President appoints where a zone has no Boss. A trainer must be a current member trained on the tool. Trainers get the training requests for their tools in the #training channel on Discord (or by email). To train someone who is with you now, use "I\'m a trainer: train someone now" on the website\'s training booking page.</p>';
 
 print '<table class="noborder centpercent"><tr class="liste_titre"><th>Tool</th><th>Zone</th><th>Trainers</th><th>Add a trainer</th></tr>';
 foreach ($tools as $t) {

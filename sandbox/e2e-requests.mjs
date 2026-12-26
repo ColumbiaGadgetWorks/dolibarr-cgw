@@ -3,8 +3,8 @@
 // on Venmo and on Givebutter, trainers taking a night's requests on Discord
 // (combined, one tool a night), no trainer in time, a trainer dropping out, the
 // trainee moving and cancelling, "not ready yet", shop orientation recorded with
-// the first training, the qualified() check and the open-night "Start a training
-// now" card.
+// the first training, the qualified() check, and that a trainer nobody
+// asked for hears nothing on open night.
 //
 //   node e2e-requests.mjs   (after e2e-spot.mjs, same stack)
 import { composeExec } from './lib.mjs';
@@ -105,7 +105,6 @@ const nina = `rnina-${ts}@example.test`;
 const pat = `rpat-${ts}@example.test`;
 const quinn = `rquinn-${ts}@example.test`;
 const kid = `rkid-${ts}@example.test`;
-const sam = `rsam-${ts}@example.test`;
 const BEA_ID = '666666666666666601';
 const TOM_ID = '666666666666666602';
 
@@ -272,21 +271,16 @@ sql(`UPDATE llx_adherent SET birth = '${born}' WHERE email = '${kid}'`);
 sql(`UPDATE llx_onboarding_applicant SET birthdate = '${born}' WHERE email = '${kid}'`);
 assert.equal((await api('book', { email: kid, tool: saw, slot: 0, start: D.start, pay: 'givebutter' })).error, 'age');
 
-step('open night: each trainer gets a "Start a training now" card; a press sends the trainee the request');
+step('open night: a trainer nobody asked for hears nothing, at any hour');
+// Tom is a trainer with no training that night (Bea took it).
 const before = minutesUntil(A.start);
-tick('bookings', String(before - 30));
-const spotCard = await lastAsk('Start a', TOM_ID);
-assert.equal(spotCard.card.buttons[0].action, 'start');
-assert.equal(spotCard.card.buttons[0].reason, 1);
-assert.ok((await asks('Start a', BEA_ID)).length >= 1);
-const spotCards = (await asks('Start a', TOM_ID)).length;
-tick('bookings', String(before - 20));
-assert.equal((await asks('Start a', TOM_ID)).length, spotCards, 'once a night');
-r = await decide(spotCard.token, TOM_ID, 'start', sam);
-assert.match(r.text, /^Sent to/, JSON.stringify(r));
-assert.ok((await subjects(sam)).some((x) => x.includes('wants to train you')), 'the trainee is asked');
-assert.equal((await asks('Start a', TOM_ID)).length, spotCards + 1, 'a fresh card for the next person');
-assert.match((await decide((await lastAsk('Start a', TOM_ID)).token, TOM_ID, 'start', 'not-an-email')).text, /email/i);
+const cardsBefore = (await discord()).calls.filter((c) => c.type === 'ask').length;
+const tomMailBefore = (await subjects(tom)).length;
+for (const m of [-60, -30, -5, 5]) tick('bookings', String(before + m));
+const cardsAfter = (await discord()).calls.filter((c) => c.type === 'ask').slice(cardsBefore);
+assert.deepEqual(cardsAfter.filter((c) => c.person?.user_id === TOM_ID).map((c) => c.card.title), [], 'no cards to Tom');
+assert.equal((await asks('Start a')).length, 0, 'no open-night cards to anyone');
+assert.equal((await subjects(tom)).length, tomMailBefore, 'and no email to Tom instead');
 
 step('after the night: Mo is trained (and oriented), Nina needs one more session');
 const end = minutesUntil(A.start) + 60;

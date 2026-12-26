@@ -963,6 +963,9 @@ class OnboardingBooking
 		return $n;
 	}
 
+	/** Said on the open-night cards sent before 0.44.0, when they are closed. */
+	const NO_CARDS = 'These cards are no longer sent. To train someone who is with you now, use "I\'m a trainer: train someone now" on the training booking page.';
+
 	/** What a trainer is asked, on Discord (the email says the same with links). */
 	const CLAIM_TEXT = "{count} want the {tool} training on {when} at the shop:\n{roster}\n\nPress I'll be there to take it: you become their trainer and they are told. Not you? Press I can't; the other trainers have the same request.\n\nIf no trainer takes it within {confirm_hours} hours (by noon on the day at the latest), it is cancelled and they are offered a new date or a refund.";
 
@@ -1162,68 +1165,6 @@ class OnboardingBooking
 			}
 		}
 		return $n;
-	}
-
-	/**
-	 * On a training night, at 17:00 (the setting), each trainer gets a card per
-	 * tool they train: "Start a training now" for someone who is there and wants
-	 * one, without a request ahead. A press asks for the trainee's email and
-	 * sends them the on-the-spot request (sign, pay); a new card follows.
-	 *
-	 * @param int $now Now
-	 * @return int Cards sent
-	 */
-	private function runSpotCards($now)
-	{
-		dol_include_once('/onboarding/class/discord.class.php');
-		if (!OnboardingDiscord::on()) {
-			return 0;
-		}
-		$sch = $this->schedule();
-		$today = self::fmt($now, 'Y-m-d');
-		$day = new DateTime('@'.((int) $now));
-		$day->setTimezone(self::tz());
-		$hour = trim(getDolGlobalString('ONBOARDING_TRAINING_SPOT_CARD_TIME', '17:00'));
-		$hour = preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $hour) ? $hour : '17:00';
-		if ((int) $day->format('N') != OnboardingSchedule::requestWeekday() || $now < self::at($today, $hour) || $now >= self::at($today, '23:00')) {
-			return 0;
-		}
-		if ($this->schedule()->closedDays($today, $today)) {
-			return 0;
-		}
-		$discord = new OnboardingDiscord($this->db, $this->svc);
-		$n = 0;
-		foreach ($this->schedule()->tools(true) as $tool) {
-			if ($tool->ref === OnboardingSchedule::ORIENTATION || !$tool->bookable) {
-				continue;
-			}
-			foreach ($this->schedule()->trainers($tool) as $t) {
-				if (!OnboardingDiscord::allowed((string) $t->email) || $discord->lastSentOn('spotgo', (int) $tool->rowid, (string) $t->email, $today)) {
-					continue;
-				}
-				// Last open night's card, if still open, makes way for tonight's.
-				$discord->close('spotgo', (int) $tool->rowid, 'Open night is over.', (string) $t->email);
-				if ($this->spotCard($discord, $tool, $t)) {
-					$n++;
-				}
-			}
-		}
-		return $n;
-	}
-
-	/**
-	 * @param OnboardingDiscord $discord Discord
-	 * @param object $tool Tool
-	 * @param object $t Trainer {firstname, email}
-	 * @return bool Sent
-	 */
-	public function spotCard($discord, $tool, $t)
-	{
-		$text = "Open night tonight. Someone here wants the ".$tool->label." training and has not booked it?\n\nPress Start a training now and type their email. They get an email to say yes, sign the waiver and pay (".'$'.number_format(self::memberPrice($tool), 2)." for members, $".number_format((float) $tool->fee, 2)." for everyone else). Once they have paid you are asked how it went.\n\nA new card comes after each one, for the next person.";
-		list($card, $files) = OnboardingDiscord::textCard('Start a '.$tool->label.' training now', $text, '', array(
-			array('action' => 'start', 'label' => 'Start a training now', 'style' => 'primary', 'reason' => 1),
-		));
-		return $discord->ask('spotgo', (int) $tool->rowid, (string) $t->email, 'Open night: '.$tool->label, $card, $files, OnboardingDiscord::trainingChannel(), $discord->lastThread('spotgo', (int) $tool->rowid, (string) $t->email));
 	}
 
 	/**
@@ -1795,7 +1736,7 @@ class OnboardingBooking
 	public function run()
 	{
 		$now = OnboardingService::now();
-		$n = array('expired' => 0, 'reminded' => 0, 'unconfirmed' => 0, 'untaken' => 0, 'dayof' => 0, 'after' => 0, 'followup' => 0, 'classes' => 0, 'spotcards' => 0);
+		$n = array('expired' => 0, 'reminded' => 0, 'unconfirmed' => 0, 'untaken' => 0, 'dayof' => 0, 'after' => 0, 'followup' => 0, 'classes' => 0);
 
 		// Someone paying, or let go of in the last day: pick up a payment the webhook missed.
 		if ($this->bookingsWhere("gb_transaction_id IS NULL AND (status = 'held' OR (status = 'expired' AND hold_until >= '".$this->db->idate($now - 86400)."'))")) {
@@ -1860,7 +1801,6 @@ class OnboardingBooking
 		}
 
 		$n['classes'] = $this->classes()->runClasses($now);
-		$n['spotcards'] = $this->runSpotCards($now);
 		$this->checkWebsite($now);
 		$parts = array();
 		foreach ($n as $k => $v) {
@@ -2471,24 +2411,13 @@ class OnboardingBooking
 	 */
 	public function discordDecide($row, $action, $reason, $values, $name)
 	{
-		if ($row->kind == 'treq' || $row->kind == 'spotgo') {
+		if ($row->kind == 'spotgo') {
+			return array('ok' => false, 'text' => self::NO_CARDS);
+		}
+		if ($row->kind == 'treq') {
 			$m = $this->memberRow((string) $row->email);
 			if (!$m) {
 				return array('ok' => false, 'text' => 'Your member card was not found.');
-			}
-			if ($row->kind == 'spotgo') {
-				if ($action != 'start') {
-					return array('ok' => false, 'text' => 'That button does not belong here.');
-				}
-				$r = $this->spots()->spotRequest((int) $m->rowid, (int) $row->fk_object, trim((string) $reason));
-				if (empty($r['ok'])) {
-					return array('ok' => false, 'text' => (string) $r['error'].' Nothing was sent; press the button again to retry.');
-				}
-				$tool = $this->schedule()->tool((int) $row->fk_object);
-				dol_include_once('/onboarding/class/discord.class.php');
-				// The next card, for the next person (this one keeps the answer).
-				$this->spotCard(new OnboardingDiscord($this->db, $this->svc), $tool, (object) array('firstname' => (string) $m->firstname, 'email' => (string) $row->email));
-				return array('ok' => true, 'text' => 'Sent to '.self::maskEmail(trim((string) $reason)).' ('.$r['ref'].'): they say yes, sign and pay. You are asked how it went once they have paid.');
 			}
 			$b = $this->booking((int) $row->fk_object);
 			if (!$b) {
@@ -2557,8 +2486,7 @@ class OnboardingBooking
 	public function discordOpen($row)
 	{
 		if ($row->kind == 'spotgo') {
-			$made = $this->db->jdate($row->datec);
-			return OnboardingService::now() < self::at(self::fmt($made, 'Y-m-d'), '23:00') ? '' : 'Open night is over.';
+			return self::NO_CARDS;
 		}
 		if ($row->kind == 'treq') {
 			$b = $this->booking((int) $row->fk_object);
