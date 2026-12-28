@@ -54,6 +54,10 @@ const g = json('servers', 'group', String(stamp));
 setConst('ONBOARDING_SERVERS_GROUP', String(g.group));
 setConst('ONBOARDING_SERVERS_DISCORD', '0');
 setConst('ONBOARDING_SERVERS_SILENT_DAYS', '3');
+// This script runs the job 1 and 4 days ahead. The summary day is 3 days ahead, so those
+// runs never send one of their own, whatever day the test runs on.
+const today = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(new Date().toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short' }));
+setConst('ONBOARDING_SERVERS_DAY', String(((today + 3) % 7) + 1));
 
 step('a server with no key yet: its reports are refused');
 const saved = json('servers', 'save', JSON.stringify({ ref: REF, label: `TrueNAS ${stamp}`, kind: 'truenas', note: 'test', active: 1 }));
@@ -122,4 +126,5 @@ assert.equal(json('servers', 'show', REF).state, 'off');
 json('servers', 'save', JSON.stringify({ ref: REF, label: `TrueNAS ${stamp}`, kind: 'truenas', note: '', active: 1 }), String(saved.id));
 await send({ os: 'TrueNAS-25.10.10', pending: 0, security: 0, note: 'all current' }, { key: KEY });
 setConst('ONBOARDING_SERVERS_GROUP', '');
+setConst('ONBOARDING_SERVERS_DAY', '');
 console.log('\nservers: all checks passed');
