@@ -176,11 +176,13 @@ class OnboardingCron
 			return 1;
 		}
 		$booking->svc->alertClear('cron-freeclasses', 'The free class job runs cleanly again.');
-		// Access grants that failed (authentik down, say) are tried again.
+		// Access: people who have signed up since get what was approved, and grants that
+		// failed (authentik down, say) are tried again.
 		dol_include_once('/onboarding/class/accessreconcile.class.php');
 		if (OnboardingAccess::enabled()) {
 			try {
-				$this->output .= '; '.(new OnboardingAccessReconcile($this->db, $booking->svc))->retry();
+				$access = new OnboardingAccessReconcile($this->db, $booking->svc);
+				$this->output .= '; '.$access->settle().'; '.$access->retry();
 			} catch (Throwable $e) {
 				dol_syslog('Onboarding: access retries failed: '.$e->getMessage(), LOG_WARNING);
 			}

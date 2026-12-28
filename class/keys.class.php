@@ -28,6 +28,8 @@ class OnboardingKeys
 	/** name => what it is and where a new one comes from. */
 	const HELD = array(
 		'ONBOARDING_AUTHENTIK_TOKEN' => array('authentik token', 'authentik admin, Directory, Tokens and App passwords: a new API token for svc-dolibarr-access, then delete the old one.'),
+		'ONBOARDING_LITELLM_KEY' => array('AI gateway key', 'LiteLLM, Virtual Keys: a new key for the user svc-dolibarr, then delete the old one.'),
+		'ONBOARDING_VAULTWARDEN_KEY' => array('Vaultwarden organization key', 'Vaultwarden, the organization, Settings, Organization info, API key, Rotate.'),
 		'ONBOARDING_API_KEY' => array('Key for the website', 'A new random string here and the same in the website Worker\'s DOLIBARR_API_KEY secret.'),
 		'ONBOARDING_GB_API_KEY' => array('Givebutter API key', 'Givebutter, Settings, Integrations, API Keys.'),
 		'ONBOARDING_PAYPAL_SECRET' => array('PayPal secret', 'developer.paypal.com, Apps & Credentials, the app, a new secret.'),

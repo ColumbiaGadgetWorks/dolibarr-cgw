@@ -1127,6 +1127,23 @@ class OnboardingPurchase
 	}
 
 	/**
+	 * A script for the pages with such a form: a press sooner than minFormSeconds() is
+	 * held until then and sent by itself, so a quick person presses once, and a second
+	 * press does nothing. Without JavaScript the page still asks to press again.
+	 *
+	 * @return string
+	 */
+	public static function pressOnceScript()
+	{
+		return '<script>(function(){var t0=Date.now(),min='.(self::minFormSeconds() * 1000).';'
+			.'document.addEventListener("submit",function(e){var f=e.target,b=f.querySelector("button[type=submit]");'
+			.'if(e.defaultPrevented)return;if(f.dataset.sent){e.preventDefault();return;}f.dataset.sent="1";'
+			.'if(b){b.disabled=true;b.textContent="Saving...";}'
+			.'var left=min-(Date.now()-t0);if(left>0){e.preventDefault();setTimeout(function(){f.submit();},left+50);}});'
+			.'window.addEventListener("pageshow",function(e){if(e.persisted)location.reload();});})();</script>';
+	}
+
+	/**
 	 * @param int $id Request
 	 * @param string $email Approver
 	 * @param string $action approve or reject

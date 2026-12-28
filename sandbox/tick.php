@@ -1165,8 +1165,8 @@ if ($job == 'daily') {
 			$out = $ar->catalogue((int) $argv[3]);
 		}
 		echo json_encode($out)."\n";
-	} elseif (in_array($what, array('nightly', 'plan', 'import', 'retry', 'report', 'datefin'), true)) {
-		// Phases 5 and 6: nightly [DAYS] [force] | plan [DAYS] | import [go] | retry | report | datefin MEMBER DAYS
+	} elseif (in_array($what, array('nightly', 'plan', 'import', 'retry', 'settle', 'report', 'datefin'), true)) {
+		// Phases 5 and 6: nightly [DAYS] [force] | plan [DAYS] | import [go] | retry | settle | report | datefin MEMBER DAYS
 		// DAYS moves the clock forward, as the daily job would see it then.
 		dol_include_once('/onboarding/class/accessreconcile.class.php');
 		$rec = new OnboardingAccessReconcile($db, $svc);
@@ -1186,10 +1186,14 @@ if ($job == 'daily') {
 			$out = $rec->import(isset($argv[3]) && $argv[3] == 'go', 'sandbox');
 		} elseif ($what == 'retry') {
 			$out = $rec->retry();
+		} elseif ($what == 'settle') {
+			$out = $rec->settle();
 		} else {
 			$out = OnboardingAccessReconcile::report();
 		}
 		echo json_encode($out)."\n";
+	} elseif ($what == 'litellmtest' || $what == 'vaultwardentest') {
+		echo json_encode($ac->provisioner(substr($what, 0, -4))->test())."\n";
 	} elseif ($what == 'authentiktest') {
 		dol_include_once('/onboarding/class/provisioner/authentik.class.php');
 		echo json_encode((new OnboardingProvisionerAuthentik($db))->test())."

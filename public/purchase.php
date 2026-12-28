@@ -74,7 +74,7 @@ function onboarding_purchase_page($title, $html, $code = 200)
 	print 'h1{font-size:1.4rem}.meta{color:#555}dl{display:grid;grid-template-columns:8rem 1fr;gap:.2rem 1rem}dt{color:#555}dd{margin:0}';
 	print 'button{font-size:1.05rem;padding:.6rem 1.4rem;border:0;border-radius:6px;color:#fff;cursor:pointer}.go{background:#2d6a4f}.no{background:#9b2226}';
 	print '.ok{color:#2d6a4f;font-weight:600}</style></head><body>';
-	print '<p class="meta">'.$org.'</p><h1>'.dol_escape_htmltag($title).'</h1>'.$html.'</body></html>';
+	print '<p class="meta">'.$org.'</p><h1>'.dol_escape_htmltag($title).'</h1>'.$html.OnboardingPurchase::pressOnceScript().'</body></html>';
 	$db->close();
 	exit;
 }

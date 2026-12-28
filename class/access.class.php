@@ -29,7 +29,8 @@ class OnboardingAccess
 	const TARGET_TYPES = array(
 		'authentik' => 'group',
 		'github' => 'team',
-		'vaultwarden' => 'collection',
+		'vaultwarden' => 'org',
+		'litellm' => 'key',
 		'tailscale' => 'group',
 		'discord' => 'role',
 		'manual' => 'task',
@@ -449,6 +450,12 @@ class OnboardingAccess
 			} elseif ($type == 'authentik') {
 				dol_include_once('/onboarding/class/provisioner/authentik.class.php');
 				$p = new OnboardingProvisionerAuthentik($this->db);
+			} elseif ($type == 'litellm') {
+				dol_include_once('/onboarding/class/provisioner/litellm.class.php');
+				$p = new OnboardingProvisionerLitellm($this->db);
+			} elseif ($type == 'vaultwarden') {
+				dol_include_once('/onboarding/class/provisioner/vaultwarden.class.php');
+				$p = new OnboardingProvisionerVaultwarden($this->db);
 			}
 			$this->provisioners[$type] = $p;
 		}
@@ -557,6 +564,7 @@ class OnboardingAccess
 		}
 		$now = $this->db->idate(OnboardingService::now());
 		$ok = true;
+		$noAccount = false;
 		foreach ($targets as $t) {
 			$key = self::targetKey($t);
 			$row = $this->grantRow($m->rowid, $s->rowid, $key);
@@ -571,9 +579,13 @@ class OnboardingAccess
 			$mt->external_id = $row ? (string) $row->external_id : '';
 			if (!$prov || !$prov->configured()) {
 				$r = OnboardingProvisionResult::failed($prov ? 'The '.$t['type'].' connection is not set up.' : 'There is no '.$t['type'].' provisioner yet.', false);
+			} elseif ($what == 'grant' && $noAccount && $t['type'] == 'vaultwarden') {
+				// Its own invitation email opens with the account they do not have yet.
+				$r = OnboardingProvisionResult::invited('', 'invited to the vault once they have signed up');
 			} else {
 				$r = $what == 'grant' ? $prov->grant($mt, $t) : $prov->revoke($mt, $t, $mode);
 			}
+			$noAccount = $noAccount || ($r->ok && $r->state === 'invited');
 			if ($r->ok) {
 				$fields = array('external_id' => $r->external_id !== '' ? $r->external_id : ($row ? $row->external_id : null), 'attempts' => 0, 'last_error' => null, 'last_check' => $now, 'date_modif' => $now);
 				if ($what == 'grant' && $r->state === 'invited') {
@@ -615,6 +627,52 @@ class OnboardingAccess
 		$out['ok'] = $ok;
 		$out['message'] = ($ok ? ($what == 'grant' ? 'Given: ' : 'Taken away: ') : 'Not all done: ').$s->label;
 		return $out;
+	}
+
+	/**
+	 * Whether someone who was sent an invitation has made their account since, so the
+	 * rest can be given. The groups do not matter: granting adds a missing one.
+	 *
+	 * @param int $memberId Member card
+	 * @return bool
+	 */
+	public function accountMade($memberId)
+	{
+		$prov = $this->provisioner('authentik');
+		$m = $this->member((int) $memberId);
+		return $m && $prov && $prov->configured() && $prov->hasAccount($m);
+	}
+
+	/**
+	 * @param object $g Grant row
+	 * @return bool An AI gateway key the member may show themselves
+	 */
+	public static function isKeyGrant($g)
+	{
+		return strpos((string) $g->target, 'litellm:') === 0 && in_array($g->status, array('active', 'warned'), true);
+	}
+
+	/**
+	 * A new API key for a member who holds one, replacing the old. It is returned to
+	 * be shown once: it is not stored and not logged.
+	 *
+	 * @param int $memberId Member card
+	 * @param int $serviceId Service
+	 * @param User|string $actor Who asked
+	 * @return array{0:string,1:string} The key, and an error ('' if fine)
+	 */
+	public function issueKey($memberId, $serviceId, $actor)
+	{
+		$m = self::enabled() ? $this->member((int) $memberId) : null;
+		foreach ($m && $serviceId > 0 ? $this->grants(array('fk_adherent' => (int) $memberId, 'fk_service' => (int) $serviceId)) : array() as $g) {
+			if (self::isKeyGrant($g)) {
+				list($key, $error) = $this->provisioner('litellm')->issue($m);
+				$ids = array('fk_grant' => (int) $g->rowid, 'fk_adherent' => (int) $m->rowid, 'fk_service' => (int) $g->fk_service);
+				$this->log($error === '' ? 'grant' : 'error', $ids, $actor, $g->target.': '.($error === '' ? 'made a new API key and showed it to the member; the one before it stopped working' : 'no new API key: '.$error));
+				return array($key, $error);
+			}
+		}
+		return array('', 'You do not have an API key for this.');
 	}
 
 	/**

@@ -17,7 +17,9 @@ dol_include_once('/onboarding/class/provisioner/provisioner.class.php');
  *   the authentik pk stored on the grant when it was first given.
  * - Someone with no account gets a single-use invitation to the sign-up flow
  *   (cgw-invite) carrying their email and the group(s), so signing up gives the
- *   access; an open invitation is reused rather than a second one made.
+ *   access. There is one sign-up link per person: an open invitation is reused for
+ *   whatever is approved next, and what it does not carry is added once they sign up
+ *   (OnboardingAccessReconcile::settle(), every 15 minutes).
  * - Only the groups listed on the setup page are touched (by default
  *   cgw-dolibarr, cgw-vaultwarden, cgw-litellm), and never cgw-admin or
  *   cgw-board, whatever the list says. authentik's own role for the account
@@ -250,6 +252,16 @@ class OnboardingProvisionerAuthentik implements OnboardingProvisioner
 			}
 		}
 		return array($found ? $found[0] : null, null);
+	}
+
+	/**
+	 * @param object $member Member
+	 * @return bool They have an authentik account that can be used
+	 */
+	public function hasAccount($member)
+	{
+		list($u, $fail) = $this->findUser($member);
+		return !$fail && $u && !self::unusable($u);
 	}
 
 	/**
@@ -541,9 +553,10 @@ class OnboardingProvisionerAuthentik implements OnboardingProvisioner
 
 	/**
 	 * Someone with no account: a single-use invitation to the sign-up flow with
-	 * their email and the group, so signing up gives the access. An open one that
-	 * already gives the group is reused; otherwise the new one also carries the
-	 * groups of the open ones, so the newest link gives everything.
+	 * their email and the group, so signing up gives the access. While one is open
+	 * its link is given out again, whatever it carries, so nobody ever holds two
+	 * links; a missing group is added once the account exists. One about to expire
+	 * is replaced by a new one that also carries its groups.
 	 *
 	 * @param object $member Member
 	 * @param string $group Group
@@ -562,6 +575,12 @@ class OnboardingProvisionerAuthentik implements OnboardingProvisioner
 				return OnboardingProvisionResult::invited(self::link($i), 'has no authentik account; the invitation '.$i['name'].' to sign up (until '.dol_print_date(self::expiresAt($i), 'day').') already gives '.$group);
 			}
 			$groups = array_merge($groups, self::invitationGroups($i));
+		}
+		foreach ($open as $i) {
+			$exp = self::expiresAt($i);
+			if ($exp == 0 || $exp > OnboardingService::now() + 86400) {
+				return OnboardingProvisionResult::invited(self::link($i), 'has no authentik account; the open invitation '.$i['name'].' to sign up'.($exp ? ' (until '.dol_print_date($exp, 'day').')' : '').' is used for this too, and '.$group.' is added within 15 minutes of signing up');
+			}
 		}
 		$allowed = self::allowedGroups();
 		$groups = array_values(array_unique(array_filter($groups, function ($g) use ($allowed) {

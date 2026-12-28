@@ -358,14 +358,18 @@ class OnboardingAccessRequest
 	 * What a member may ask for, and where each stands.
 	 *
 	 * @param int $memberId Member card
-	 * @return array<int,array<string,mixed>> ref, label, description, state (have, paused, invited, pending, can, cannot), why, request
+	 * @return array<int,array<string,mixed>> ref, label, description, state (have, paused, invited, pending, can, cannot), why, request, key (may show themselves an API key)
 	 */
 	public function catalogue($memberId)
 	{
 		$m = $this->pu->memberById((int) $memberId);
 		$held = array();
+		$keys = array();
 		foreach ($this->ac->grants(array('fk_adherent' => (int) $memberId)) as $g) {
 			$held[(int) $g->fk_service][] = (string) $g->status;
+			if (OnboardingAccess::isKeyGrant($g)) {
+				$keys[(int) $g->fk_service] = true;
+			}
 		}
 		$open = array();
 		foreach ($this->requests(array('fk_adherent' => (int) $memberId, 'status' => 'pending')) as $r) {
@@ -394,7 +398,7 @@ class OnboardingAccessRequest
 				$why = $this->unmet($m, $requires);
 				$state = $why === '' ? 'can' : 'cannot';
 			}
-			$out[] = array('id' => (int) $s->rowid, 'ref' => (string) $s->ref, 'label' => (string) $s->label, 'description' => (string) $s->description, 'state' => $state, 'why' => $why, 'request' => $req ? (string) $req->ref : '');
+			$out[] = array('id' => (int) $s->rowid, 'ref' => (string) $s->ref, 'label' => (string) $s->label, 'description' => (string) $s->description, 'state' => $state, 'why' => $why, 'request' => $req ? (string) $req->ref : '', 'key' => isset($keys[(int) $s->rowid]));
 		}
 		return $out;
 	}
@@ -663,13 +667,47 @@ class OnboardingAccessRequest
 			return false;
 		}
 		OnboardingSql::update($this->db, 'onboarding_access_request', array('status' => 'granted', 'date_done' => $now), 'rowid = '.((int) $row->rowid));
-		$body = $hello."Your request for ".$row->service_label." was approved, and you have it now.";
-		if ($g['links']) {
-			$body = $hello."Your request for ".$row->service_label." was approved. You do not have an account yet: create it with this link, which works once:\n\n"
-				.implode("\n", array_unique(array_values($g['links'])))."\n\nUse this email address. You get ".$row->service_label." as soon as the account is made.";
-		}
+		$body = $hello."Your request for ".$row->service_label." was approved".($g['links'] ? '.' : ', and you have it now.').$this->howTo((int) $row->fk_adherent, array((int) $row->fk_service), $g['links']);
 		$this->svc->mail($row->email, 'Access request '.$row->ref.': approved', $body);
 		return true;
+	}
+
+	/**
+	 * What a member does next with services they were just given.
+	 *
+	 * @param int $memberId Member card
+	 * @param int[] $serviceIds Services
+	 * @param array<string,string> $links Sign-up links, when they have no account yet
+	 * @return string Paragraphs to add to an email, each after an empty line
+	 */
+	public function howTo($memberId, $serviceIds, $links = array())
+	{
+		$vault = '';
+		$key = false;
+		foreach ($serviceIds as $id) {
+			$s = $this->ac->service((int) $id);
+			foreach ($s ? OnboardingAccess::targetsOf($s) : array() as $t) {
+				$key = $key || $t['type'] == 'litellm';
+				if ($t['type'] == 'vaultwarden') {
+					$vault = rtrim(trim(getDolGlobalString('ONBOARDING_VAULTWARDEN_URL')), '/');
+				}
+			}
+		}
+		$out = '';
+		if ($links) {
+			$out .= "\n\nCreate your account first, with this link:\n\n".implode("\n", array_unique(array_values($links)))
+				."\n\nUse this email address. It is one account for everything you are given, so if you have already used this link there is nothing more to sign up for."
+				." What you were approved for is ready within 15 minutes of signing up, and we email you then.";
+		}
+		if ($vault !== '') {
+			$out .= "\n\nPassword vault: ".($links ? 'within 15 minutes of creating your account, the vault emails you an invitation. ' : 'the vault emails you an invitation (not if you were in it before). ')
+				."Open it, or go to ".$vault." , and choose Use single sign-on with this email address. The first time, you choose a master password; nobody can recover it for you.";
+		}
+		if ($key) {
+			$out .= "\n\nAPI key: show it to yourself here (the link works for ".self::LINK_HOURS." hours):\n\n".$this->memberLink($memberId)
+				."\n\nLater, or if you lose the key, get a new link at ".self::page();
+		}
+		return $out;
 	}
 
 	/**

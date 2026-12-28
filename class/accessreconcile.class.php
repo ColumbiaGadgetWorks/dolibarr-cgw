@@ -457,23 +457,62 @@ class OnboardingAccessReconcile
 		if ($a['do'] == 'resume' || $a['do'] == 'give') {
 			$r = $this->ac->grant((int) $a['member'], (int) $a['service'], 'cron');
 			if ($m && ($r['ok'] || $r['links'])) {
+				$how = $this->ar->howTo((int) $a['member'], array((int) $a['service']), $r['links']);
 				if ($r['links']) {
-					$this->svc->mail($m->email, 'Create your account for '.$a['what'], $hello."You now have ".$a['what'].", but you do not have an account yet. Create it with this link, which works once:\n\n".implode("\n", array_unique(array_values($r['links'])))."\n\nUse this email address.");
+					$this->svc->mail($m->email, 'Create your account for '.$a['what'], $hello."You now have ".$a['what'].", but you do not have an account yet.".$how);
 				} elseif ($a['do'] == 'resume') {
-					$this->svc->mail($m->email, 'Your access to '.$a['what'].' is back', $hello."Thank you for renewing. Your access to ".$a['what']." is back.");
+					$this->svc->mail($m->email, 'Your access to '.$a['what'].' is back', $hello."Thank you for renewing. Your access to ".$a['what']." is back.".$how);
 				}
 			}
 			return $r['ok'] ? ($a['do'] == 'give' ? 'given' : 'resumed') : 'error: '.$r['message'];
 		}
 		if ($a['do'] == 'check') {
 			$c = $this->ac->check((int) $a['member'], (int) $a['service']);
-			if ($c['results'] && !array_diff(array_values($c['results']), array('present'))) {
+			if (($c['results'] && !array_diff(array_values($c['results']), array('present'))) || $this->ac->accountMade((int) $a['member'])) {
 				$r = $this->ac->grant((int) $a['member'], (int) $a['service'], 'cron');
 				return $r['ok'] ? 'account made: active' : 'error: '.$r['message'];
 			}
 			return 'still invited';
 		}
 		return 'unknown step';
+	}
+
+	/**
+	 * Every 15 minutes: someone who was sent a sign-up link and has made their account
+	 * is given everything approved for them, whichever link they used, and told once.
+	 * Not a dry-run matter: these were asked for and approved.
+	 *
+	 * @return string Summary
+	 */
+	public function settle()
+	{
+		if (!OnboardingAccess::enabled()) {
+			return 'access sign-ups: off';
+		}
+		$waiting = array();
+		foreach ($this->ac->grants(array('status' => 'invited')) as $g) {
+			$waiting[(int) $g->fk_adherent][(int) $g->fk_service] = (int) $g->fk_request;
+		}
+		$done = 0;
+		foreach ($waiting as $mid => $services) {
+			if (!$this->ac->accountMade($mid)) {
+				continue;
+			}
+			$given = array();
+			foreach ($services as $sid => $request) {
+				$s = $this->ac->service($sid);
+				$r = $this->ac->grant($mid, $sid, 'cron', $request);
+				if ($s && $r['ok'] && !$r['links']) {
+					$given[$sid] = $s->label;
+				}
+			}
+			$m = $this->ar->pu->memberById($mid);
+			if ($given && $m) {
+				$done++;
+				$this->svc->mail($m->email, 'Your account is ready', "Hello ".trim($m->firstname).",\n\nYour account is made, and you now have: ".implode(', ', $given).".".$this->ar->howTo($mid, array_keys($given)));
+			}
+		}
+		return 'access sign-ups: '.count($waiting).' waiting, '.$done.' done';
 	}
 
 	/**
@@ -507,10 +546,7 @@ class OnboardingAccessReconcile
 					$req = $this->ar->fetch((int) $g->fk_request);
 					if ($req && $req->status == 'failed') {
 						OnboardingSql::update($this->db, 'onboarding_access_request', array('status' => 'granted', 'date_done' => $this->db->idate(OnboardingService::now())), 'rowid = '.((int) $req->rowid));
-						$body = "Hello ".trim($req->firstname).",\n\nYou have ".$req->service_label." now.";
-						if ($r['links']) {
-							$body = "Hello ".trim($req->firstname).",\n\nYou have ".$req->service_label.", but no account yet. Create it with this link, which works once:\n\n".implode("\n", array_unique(array_values($r['links'])))."\n\nUse this email address.";
-						}
+						$body = "Hello ".trim($req->firstname).",\n\nYou have ".$req->service_label.($r['links'] ? ', but no account yet.' : ' now.').$this->ar->howTo((int) $req->fk_adherent, array((int) $req->fk_service), $r['links']);
 						$this->svc->mail($req->email, 'Access request '.$req->ref.': done', $body);
 					}
 				}
