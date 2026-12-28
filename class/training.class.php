@@ -637,7 +637,7 @@ class OnboardingTraining
 		$adh = new Adherent($this->db);
 		$name = $adh->fetch($memberId) > 0 ? trim($adh->firstname.' '.$adh->lastname) : 'member '.$memberId;
 		$this->svc->mail(
-			getDolGlobalString('ONBOARDING_STAFF_EMAIL'),
+			OnboardingService::trainingRecipients(getDolGlobalString('ONBOARDING_STAFF_EMAIL')),
 			'Dues credit to approve: '.$name,
 			$name.' has '.price($this->balance('trainer', $memberId)).' of training credit, enough for a month of dues ('.price($threshold).").\n\nApprove or reject it in Dolibarr: Members, Onboarding, Training accounts.\n".dol_buildpath('/onboarding/training-accounts.php', 2)
 		);
@@ -719,7 +719,7 @@ class OnboardingTraining
 			return 'That credit is not approved yet.';
 		}
 		$adh = new Adherent($this->db);
-		if ($adh->fetch((int) $c->fk_adherent) > 0 && $adh->email) {
+		if ($adh->fetch((int) $c->fk_adherent) > 0 && $adh->email && OnboardingService::trainingOpenTo((string) $adh->email)) {
 			$this->svc->mail(
 				$adh->email,
 				'A month of dues refunded for your training',

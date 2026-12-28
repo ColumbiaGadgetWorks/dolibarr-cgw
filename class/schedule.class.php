@@ -657,7 +657,7 @@ class OnboardingSchedule
 		if (!$closed) {
 			return 0;
 		}
-		foreach ($this->bk->bookingsWhere("status IN ('paid', 'confirmed') AND fk_class IS NULL AND session_start > '".$this->db->idate($now)."'") as $b) {
+		foreach ($this->bk->onlyOpen($this->bk->bookingsWhere("status IN ('paid', 'confirmed') AND fk_class IS NULL AND session_start > '".$this->db->idate($now)."'")) as $b) {
 			$day = OnboardingBooking::fmt($this->db->jdate($b->session_start), 'Y-m-d');
 			if (isset($closed[$day])) {
 				$this->bk->loseDate($b, 'closed', $closed[$day] !== '' ? $closed[$day] : 'The shop is closed that day.');

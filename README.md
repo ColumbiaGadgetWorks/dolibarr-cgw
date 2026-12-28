@@ -1373,6 +1373,14 @@ token for votes) with the day it was put in and a **Rotate by** date. Saving a n
 From 14 days before the date the daily job emails the security owner, once a week, until a new
 key is saved. Keys put in before 0.39 show "not noted" until replaced or given a date.
 
+### Updating to 0.45
+
+Adds a training test mode. Update the module, then setup page, Training bookings, **Test mode:
+only these people**: while it holds emails, only they are emailed or asked on Discord about tool
+trainings and only they can book; bookings other people already have are left alone, and the
+Trainings page says how many there are. The website's bot switch can stay off: it lets only these
+test messages through. Empty the setting to open trainings to everyone.
+
 ### Updating to 0.43
 
 Removes code nothing uses any more: registering for a training before paying (the

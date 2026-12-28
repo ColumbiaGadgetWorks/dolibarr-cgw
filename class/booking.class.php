@@ -528,6 +528,20 @@ class OnboardingBooking
 	}
 
 	/**
+	 * In test mode, the timers leave everyone else's bookings as they are: they are
+	 * told nothing, so nothing may be cancelled or moved behind their back.
+	 *
+	 * @param object[] $rows Bookings
+	 * @return object[] Those the timers may touch now
+	 */
+	public function onlyOpen($rows)
+	{
+		return array_values(array_filter($rows, function ($b) {
+			return OnboardingService::trainingOpenTo((string) $b->email);
+		}));
+	}
+
+	/**
 	 * @param int $id Booking
 	 * @return object|null
 	 */
@@ -889,7 +903,7 @@ class OnboardingBooking
 	 */
 	public function waitingGroup($b)
 	{
-		return $this->bookingsWhere("fk_tool = ".((int) $b->fk_tool)." AND session_start = '".$this->db->idate($this->db->jdate($b->session_start))."' AND status = 'paid' AND fk_trainer IS NULL AND source = 'request'", 'b.rowid ASC');
+		return $this->onlyOpen($this->bookingsWhere("fk_tool = ".((int) $b->fk_tool)." AND session_start = '".$this->db->idate($this->db->jdate($b->session_start))."' AND status = 'paid' AND fk_trainer IS NULL AND source = 'request'", 'b.rowid ASC'));
 	}
 
 	/**
@@ -944,7 +958,7 @@ class OnboardingBooking
 		$discord = new OnboardingDiscord($this->db, $this->svc);
 		$n = 0;
 		foreach ($this->schedule()->trainers($tool) as $id => $t) {
-			if ($id == (int) $except || isset($busy[$id]) || (string) $t->email === '') {
+			if ($id == (int) $except || isset($busy[$id]) || (string) $t->email === '' || !OnboardingService::trainingOpenTo((string) $t->email)) {
 				continue;
 			}
 			$v = $this->requestVars($anchor, $group, $t);
@@ -1148,7 +1162,7 @@ class OnboardingBooking
 		$deadline = trim(getDolGlobalString('ONBOARDING_TRAINING_REQUEST_DEADLINE', '12:00'));
 		$deadline = preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $deadline) ? $deadline : '12:00';
 		$left = array();
-		foreach ($this->bookingsWhere("status = 'paid' AND source = 'request' AND fk_trainer IS NULL AND fk_class IS NULL") as $b) {
+		foreach ($this->onlyOpen($this->bookingsWhere("status = 'paid' AND source = 'request' AND fk_trainer IS NULL AND fk_class IS NULL")) as $b) {
 			$start = $this->db->jdate($b->session_start);
 			$asked = $b->asked_at ? $this->db->jdate($b->asked_at) : ($b->paid_at ? $this->db->jdate($b->paid_at) : $now);
 			if ($now >= min($asked + $within, self::at(self::fmt($start, 'Y-m-d'), $deadline))) {
@@ -1749,7 +1763,7 @@ class OnboardingBooking
 		$confirmBy = (int) round(self::num('TRAINING_CONFIRM_HOURS', 24) * 3600);
 		$remindAfter = (int) round(self::num('TRAINING_CONFIRM_REMIND_HOURS', 24) * 3600);
 		$n['untaken'] = $this->runRequests($now);
-		foreach ($this->bookingsWhere("status = 'paid' AND fk_class IS NULL AND fk_trainer IS NOT NULL") as $b) {
+		foreach ($this->onlyOpen($this->bookingsWhere("status = 'paid' AND fk_class IS NULL AND fk_trainer IS NOT NULL")) as $b) {
 			$start = $this->db->jdate($b->session_start);
 			if ($now >= $start - $confirmBy) {
 				$this->loseDate($b, 'noanswer', '');
@@ -1763,7 +1777,7 @@ class OnboardingBooking
 		$hour = (int) self::num('TRAINING_DAYOF_HOUR', 9);
 		$today = self::fmt($now, 'Y-m-d');
 		$sessions = array();
-		foreach ($this->bookingsWhere("status = 'confirmed' AND fk_class IS NULL") as $b) {
+		foreach ($this->onlyOpen($this->bookingsWhere("status = 'confirmed' AND fk_class IS NULL")) as $b) {
 			$start = $this->db->jdate($b->session_start);
 			$end = $start + 60 * (int) $b->minutes;
 			if (self::fmt($start, 'Y-m-d') == $today && $now >= self::at($today, sprintf('%02d:00', $hour)) && $now < $start && !self::sent($b, 'trainee_sent', 'dayof') && $this->markSent($b, 'trainee_sent', 'dayof')) {
@@ -1783,7 +1797,7 @@ class OnboardingBooking
 
 		// No answer from the trainer two days on: ask the trainee.
 		$follow = (int) round(self::num('TRAINING_TRAINEE_FOLLOWUP_HOURS', 48) * 3600);
-		foreach ($this->bookingsWhere("status = 'confirmed' AND answer IS NULL AND fk_class IS NULL AND session_start < '".$this->db->idate($now - $follow)."'") as $b) {
+		foreach ($this->onlyOpen($this->bookingsWhere("status = 'confirmed' AND answer IS NULL AND fk_class IS NULL AND session_start < '".$this->db->idate($now - $follow)."'")) as $b) {
 			$end = $this->db->jdate($b->session_start) + 60 * (int) $b->minutes;
 			if ($now >= $end + $follow && !self::sent($b, 'trainee_sent', 'followup') && $this->markSent($b, 'trainee_sent', 'followup')) {
 				$this->mailTpl('trainee_followup', $b->email, $this->vars($b));
@@ -1794,7 +1808,7 @@ class OnboardingBooking
 
 		// A free rebooking nobody used.
 		$days = (int) round(self::num('TRAINING_REBOOK_DAYS', 60) * 86400);
-		foreach ($this->bookingsWhere("status = 'needs_new_date' AND answered_at IS NOT NULL AND answered_at < '".$this->db->idate($now - $days)."'") as $b) {
+		foreach ($this->onlyOpen($this->bookingsWhere("status = 'needs_new_date' AND answered_at IS NOT NULL AND answered_at < '".$this->db->idate($now - $days)."'")) as $b) {
 			if (!self::sent($b, 'trainee_sent', 'lapsed') && $this->markSent($b, 'trainee_sent', 'lapsed')) {
 				$this->mailTpl('staff_rebook_unused', $this->staffEmails(), $this->vars($b, 'staff'));
 			}
@@ -2302,6 +2316,15 @@ class OnboardingBooking
 			$map['{'.$k.'}'] = (string) $v;
 		}
 		$to = implode(', ', array_filter((array) $to));
+		if (OnboardingService::trainingTesters()) {
+			$wanted = $to;
+			$to = OnboardingService::trainingRecipients($to);
+			$cc = OnboardingService::trainingRecipients($cc);
+			$replyTo = OnboardingService::trainingRecipients($replyTo);
+			if ($to === '' && $wanted !== '') {
+				dol_syslog('Onboarding: training test mode, not sent: '.$name, LOG_INFO);
+			}
+		}
 		if ($to === '') {
 			return false;
 		}

@@ -347,6 +347,9 @@ class OnboardingClasses
 	{
 		$sent = 0;
 		foreach ($this->classesWhere("c.status = 'open'") as $c) {
+			if (!OnboardingService::trainingOpenTo((string) $c->trainer_email)) {
+				continue; // Test mode: asked once it is off.
+			}
 			$end = $this->db->jdate($c->session_start) + 60 * (int) $c->minutes;
 			if ($now < $end) {
 				continue;
