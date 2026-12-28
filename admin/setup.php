@@ -92,6 +92,7 @@ $sections = array(
 		'ONBOARDING_TRAINING_LOOKUP_URL' => array('Training lookup page', 'text', 'The website page where people check what they are trained on, for example https://columbiagadgetworks.org/training/ . Put in the email sent after a training.'),
 	),
 	'Training bookings' => array(
+		'ONBOARDING_TRAINING_TESTERS' => array('Test mode: only these people', 'text', 'Comma separated emails. While set, only these people are emailed or asked on Discord about tool trainings, and only they can book one (an address with a +tag, such as ann+test@example.org, counts as ann@example.org). Everyone else sees that booking is paused, hears nothing, and any booking they already have is left as it is. Free classes are not affected. Empty: trainings are open to everyone.'),
 		'ONBOARDING_WEBSITE_URL' => array('Website', 'text', 'e.g. https://columbiagadgetworks.org . Dolibarr sends it the training catalog and the lookup copy whenever they change. Empty: nothing is sent and the website only picks changes up every 15 minutes.'),
 		'ONBOARDING_TRAINING_BOOK_URL' => array('Booking page', 'text', 'Empty: <website>/training/book/ . The signing link in emails opens it.'),
 		'ONBOARDING_LINKS_VIA_WEBSITE' => array('Email buttons on the website (1 or 0)', 'text', 'Default 1: the buttons in training emails open <website>/training/link/, which shows the page inside the website. 0: they open this Dolibarr directly. Links sent either way keep working.'),

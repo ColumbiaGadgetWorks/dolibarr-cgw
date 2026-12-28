@@ -149,6 +149,9 @@ class OnboardingSpots
 		if (!isValidEmail($email)) {
 			return array('ok' => false, 'error' => 'Check the trainee\'s email address.');
 		}
+		if (!OnboardingService::trainingOpenTo($email)) {
+			return array('ok' => false, 'error' => 'Trainings are in test mode, and that person is not one of the testers. Nothing was sent.');
+		}
 		if ($email === OnboardingService::cleanEmail((string) $m->email)) {
 			return array('ok' => false, 'error' => 'You cannot train yourself. Type the trainee\'s own email address.');
 		}

@@ -306,6 +306,34 @@ assert.ok(!/Cancel and refund me/.test(ninaPage), 'no refund after "not ready ye
 assert.equal((await api('book', { email: mo, tool: saw, slot: 0, start: D.start, pay: 'tab' })).error, 'trained');
 assert.equal(JSON.parse(bk('appoint', saw, nina)).ok, false, 'a trainer must be a current member');
 
+step('test mode: only the testers can book or hear anything');
+{
+  const counts = async () => Promise.all([bea, tom, pat].map(async (e) => (await mails(e)).length));
+  const tester = `tester-${ts}@example.test`;
+  const alias = tester.replace('@', '+one@');
+  await ready(alias, 'Tess', 'Ter');
+  tick('purchase', 'const', 'ONBOARDING_TRAINING_TESTERS', tester);
+  const T = (await api('dates', { tool: saw })).dates.at(-1);
+  for (const [action, body] of [['trainee', {}], ['signlink', {}], ['book', { tool: saw, slot: 0, start: T.start, pay: 'givebutter' }], ['spotstart', {}]]) {
+    assert.equal((await api(action, { email: pat, ...body })).error, 'paused', `${action} is paused for others`);
+  }
+  assert.equal((await api('spotstart', { email: bea })).error, 'paused', 'a trainer who is not a tester too');
+  const before = await counts();
+  const asksBefore = (await asks('Training request', BEA_ID)).length + (await asks('Training request', TOM_ID)).length;
+  r = await api('book', { email: alias, tool: saw, slot: 0, start: T.start, pay: 'venmo' });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.match(JSON.parse(bk('venmo', `${r.ref} training`, '20', `9${ts}`)), /paid/);
+  assert.ok(await heard(alias, 'Training request received'), 'the tester, with a +tag, hears');
+  bk('run');
+  assert.deepEqual(await counts(), before, 'no trainer or other trainee was emailed');
+  assert.equal((await asks('Training request', BEA_ID)).length + (await asks('Training request', TOM_ID)).length, asksBefore, 'nor asked on Discord');
+  tick('purchase', 'const', 'ONBOARDING_TRAINING_TESTERS', `${tester}, ${bea}`);
+  bk('close', shopDay(T));
+  assert.ok(await heard(alias, 'is cancelled'), 'a closed night still reaches the tester');
+  tick('purchase', 'const', 'ONBOARDING_TRAINING_TESTERS', '');
+  assert.equal((await api('trainee', { email: pat })).ok, true, 'open to everyone again');
+}
+
 step('tidy up: Discord off, orientation off, Bea no longer Boss');
 assert.equal(JSON.parse(bk('tool', JSON.stringify({ ref: 'orientation', label: 'Shop orientation', zone: '', fee: 0, seats: 10, minutes: 30, gate: 0, bookable: 0, active: 0 }))).ok, true);
 tick('purchase', 'untag', bea, 'woodworking-boss');

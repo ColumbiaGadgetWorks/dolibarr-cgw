@@ -120,6 +120,10 @@ if (in_array($action, array('catalog', 'slots', 'dates', 'trainee', 'traineenew'
 	// member or not, what is left to sign, a masked name for the lookup.
 	dol_include_once('/onboarding/class/booking.class.php');
 	$booking = new OnboardingBooking($db, $svc);
+	if (in_array($action, array('trainee', 'traineenew', 'signlink', 'book', 'spotstart'), true) && !OnboardingService::trainingOpenTo(isset($in['email']) ? (string) $in['email'] : '')) {
+		// Test mode: nobody else can start (or pay for) a booking they would hear nothing about.
+		onboarding_reply(array('ok' => false, 'error' => 'paused', 'http' => 409));
+	}
 	if ($action == 'catalog') {
 		// The Worker fetches this every 15 minutes, so from now it holds this version.
 		$cat = $booking->schedule()->catalog();
@@ -171,7 +175,7 @@ if (in_array($action, array('catalog', 'slots', 'dates', 'trainee', 'traineenew'
 		$n = 0;
 		foreach ((isset($in['emails']) && is_array($in['emails']) ? array_slice($in['emails'], 0, 200) : array()) as $e) {
 			$e = OnboardingService::cleanEmail($e);
-			if (isValidEmail($e) && $svc->mail($e, 'Training booking is open again', "Hi,\n\nYou asked us to tell you when training booking was working again. It is:\n\n".$booking->bookUrl()."\n\nSorry for the wait.")) {
+			if (isValidEmail($e) && OnboardingService::trainingOpenTo($e) && $svc->mail($e, 'Training booking is open again', "Hi,\n\nYou asked us to tell you when training booking was working again. It is:\n\n".$booking->bookUrl()."\n\nSorry for the wait.")) {
 				$n++;
 			}
 		}

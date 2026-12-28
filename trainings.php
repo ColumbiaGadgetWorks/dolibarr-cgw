@@ -90,6 +90,12 @@ $search = trim(GETPOST('search', 'alphanohtml'));
 
 llxHeader('', 'Trainings');
 print load_fiche_titre('Trainings', '', 'members');
+if (OnboardingService::trainingTesters()) {
+	$frozen = count(array_filter($bk->bookingsWhere("status IN ('paid', 'confirmed', 'needs_new_date', 'other', 'refund_requested')"), function ($b) {
+		return !OnboardingService::trainingOpenTo((string) $b->email);
+	}));
+	print '<div class="warning">Trainings are in test mode: only '.dol_escape_htmltag(implode(', ', OnboardingService::trainingTesters())).' can book and gets messages. '.($frozen ? '<b>'.$frozen.' open booking'.($frozen == 1 ? ' belongs' : 's belong').' to someone else</b>: they hear nothing, so contact them yourself.' : 'Nobody else has an open booking.').' Turn it off on the module setup page, Training bookings.</div>';
+}
 if (!OnboardingTraining::enabled()) {
 	print '<div class="warning">No training campaign is set, so training fees are not being recorded. Set the training campaign code on the module setup page.</div>';
 }

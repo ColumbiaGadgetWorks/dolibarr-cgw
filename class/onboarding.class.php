@@ -502,6 +502,54 @@ class OnboardingService
 	}
 
 	/**
+	 * Training test mode: while ONBOARDING_TRAINING_TESTERS holds emails, only those
+	 * people hear anything about tool trainings (email or Discord) or can book one.
+	 *
+	 * @return string[] The testers, normalised; empty when test mode is off
+	 */
+	public static function trainingTesters()
+	{
+		$out = array();
+		foreach (preg_split('/[\s,;]+/', getDolGlobalString('ONBOARDING_TRAINING_TESTERS')) as $e) {
+			if ($e !== '') {
+				$out[] = self::withoutPlus($e);
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * @param string $email Email
+	 * @return string Normalised, without a +tag: ann+test@x.org is ann@x.org
+	 */
+	private static function withoutPlus($email)
+	{
+		return preg_replace('/\+[^@]*@/', '@', self::cleanEmail($email));
+	}
+
+	/**
+	 * May this person hear about trainings, and book one, now?
+	 *
+	 * @param string $email Email; a tester may add a +tag, to play several people
+	 * @return bool Always true when test mode is off
+	 */
+	public static function trainingOpenTo($email)
+	{
+		$testers = self::trainingTesters();
+		return !$testers || in_array(self::withoutPlus($email), $testers, true);
+	}
+
+	/**
+	 * @param string|string[] $to Addresses, comma separated or a list
+	 * @return string Those of them who may hear about trainings now, comma separated
+	 */
+	public static function trainingRecipients($to)
+	{
+		$all = array_filter(array_map('trim', explode(',', implode(',', (array) $to))), 'strlen');
+		return implode(', ', array_filter($all, array('OnboardingService', 'trainingOpenTo')));
+	}
+
+	/**
 	 * @param string $email Email
 	 * @return string Normalised email
 	 */

@@ -152,6 +152,9 @@ class OnboardingDiscord
 		return self::voteChannel() !== '' && trim(getDolGlobalString('ONBOARDING_DISCORD_ONLY')) === '';
 	}
 
+	/** The kinds of question that are about tool trainings. */
+	const TRAINING_KINDS = array('booking', 'bkafter', 'treq', 'tclass');
+
 	/**
 	 * @return bool Also email people who were reached on Discord (default yes)
 	 */
@@ -412,6 +415,10 @@ class OnboardingDiscord
 		$threadId = preg_replace('/[^0-9]/', '', (string) $threadId);
 		if ($threadId !== '') {
 			$payload['thread_id'] = $threadId;
+		}
+		// Training test mode: the website lets these through while its bot messages are off.
+		if (in_array($kind, self::TRAINING_KINDS, true) && OnboardingService::trainingTesters() && OnboardingService::trainingOpenTo((string) $m->email)) {
+			$payload['test'] = true;
 		}
 		// Only members with the voter role can see the voting channel: the website
 		// refuses anyone without it, and they are emailed instead.
