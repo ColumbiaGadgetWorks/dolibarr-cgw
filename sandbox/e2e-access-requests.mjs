@@ -161,7 +161,7 @@ try {
   assert.match(page.text, new RegExp(`data-service="${A}" data-state="have"`));
   assert.equal(ac('log', ann).filter((l) => l.fk_request == reqA.rowid).map((l) => l.action).sort().join(','), 'approve,grant,request');
 
-  step('B needs two approvals; nobody decides their own request; a lapsed member cannot ask');
+  step('B needs two approvals; nobody decides their own request while someone else can; a lapsed member cannot ask');
   let r = ac('submit', ann, B, 'Second service');
   assert.equal(r.ok, true, r.message);
   const reqB = requestOf(ann, B);
@@ -184,6 +184,24 @@ try {
   assert.equal(requestOf(sam, A).status, 'rejected');
   assert.match(await mailText(email('sam'), new RegExp(`${reqS.ref}: not approved`)), /Not this month/);
   assert.equal(ac('decide', reqS.rowid, email('tom'), 'approve'), 'closed', 'decided is decided');
+
+  step('the only approver can approve their own request, until there is a second one');
+  const only = `arz${short}`;
+  mine.push(newService(only, { approver_roles: 'crafting-boss' }));
+  assert.deepEqual(ac('approvers', only, email('sam')), [email('sam')]);
+  assert.deepEqual(ac('approvers', only, email('ann')), [email('sam')]);
+  r = ac('submit', sam, only, 'The only one who can say yes');
+  assert.equal(r.ok, true, r.message);
+  const reqOnly = requestOf(sam, only);
+  assert.equal(ac('decide', reqOnly.rowid, email('ann'), 'approve'), 'not-approver');
+  konst('ONBOARDING_SECURITY_EMAIL', `${email('sam')}, ${email('tom')}`);
+  assert.deepEqual(ac('approvers', only, email('sam')), [email('tom')]);
+  assert.equal(ac('decide', reqOnly.rowid, email('sam'), 'approve'), 'self', 'a second approver: theirs to decide');
+  konst('ONBOARDING_SECURITY_EMAIL', email('sam'));
+  assert.equal(ac('decide', reqOnly.rowid, email('sam'), 'approve'), 'approved');
+  assert.deepEqual(statusOf(sam, only), ['active']);
+  // The calls above block node: let it notice a connection the server closed meanwhile.
+  await new Promise((done) => setTimeout(done, 100));
 
   step('withdraw: the member takes a request back from their page');
   const C = `arc${short}`;

@@ -1257,6 +1257,7 @@ class OnboardingBooking
 		if ($wasSeated && $oldTrainer !== '') {
 			$v = $this->vars($b, 'trainer');
 			$v['when'] = self::fmt($oldWhen);
+			$v['change'] = 'moved to another date';
 			$this->mailTpl('trainer_freed', $oldTrainer, $v);
 		}
 		$this->onPaid($this->booking((int) $b->rowid), true);
@@ -1555,6 +1556,7 @@ class OnboardingBooking
 		if ($wasSeated && $oldTrainer !== '') {
 			$v = $this->vars($b, 'trainer');
 			$v['when'] = self::fmt($oldWhen);
+			$v['change'] = 'moved to another date';
 			$this->mailTpl('trainer_freed', $oldTrainer, $v);
 		}
 		$this->onPaid($this->booking((int) $b->rowid), true);
@@ -1890,7 +1892,7 @@ class OnboardingBooking
 	private function trainerFreed($b)
 	{
 		if (in_array($b->status, array('paid', 'confirmed'), true) && (int) $b->fk_trainer && !$b->fk_class && $this->db->jdate($b->session_start) > OnboardingService::now()) {
-			$this->mailTpl('trainer_freed', $b->trainer_email, $this->vars($b, 'trainer'));
+			$this->mailTpl('trainer_freed', $b->trainer_email, array_merge($this->vars($b, 'trainer'), array('change' => 'was taken off')));
 		}
 	}
 
@@ -2390,6 +2392,7 @@ class OnboardingBooking
 		$v = array(
 			'firstname' => trim((string) $b->firstname) !== '' ? (string) $b->firstname : 'there',
 			'trainee' => self::shortName($b->firstname, $b->lastname),
+			'change' => 'cancelled',
 			'trainee_full' => trim($b->firstname.' '.$b->lastname).' <'.$b->email.'>',
 			'kind' => ($b->price_type == 'member' ? 'member' : 'non-member').($minor ? ', under 18'.(!empty($p->guardian_name) ? ' (guardian: '.$p->guardian_name.')' : '') : '').', waiver signed',
 			'minor_note' => $minor ? "\n\nThey are under 18. A parent or guardian signed their waiver".(getDolGlobalString('ONBOARDING_TRAINING_GUARDIAN_PRESENT', '1') ? ' and must come with them' : '').'.' : '',

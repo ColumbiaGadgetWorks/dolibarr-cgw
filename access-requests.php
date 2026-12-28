@@ -38,7 +38,7 @@ if (in_array($action, array('approve', 'reject'), true) && $_SERVER['REQUEST_MET
 		'rejected' => array('Rejected; the member was told.', 'mesgs'),
 		'already' => array('You had already approved it.', 'warnings'),
 		'closed' => array('It was already decided or withdrawn.', 'warnings'),
-		'self' => array('You cannot decide your own request.', 'errors'),
+		'self' => array('Someone else can approve this, so you cannot decide your own request.', 'errors'),
 	);
 	$row = $ar->fetch($id);
 	if ($r == 'approved' && $row && $row->status == 'failed') {

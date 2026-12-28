@@ -258,7 +258,7 @@ assert.match(await page(cancelLink), /Cancel and refund me/);
 assert.match(await press(cancelLink, { do: 'refund', comment: 'Plans changed' }), /refund you/);
 assert.equal(show(b2.ref).status, 'refund_requested');
 assert.ok(await heard(treasurer, 'Refund to make'));
-assert.ok(await heard(trainerEmail, 'A seat is free'));
+assert.ok(await heard(trainerEmail, ` cancelled: ${toolName} training, `));
 assert.ok((await api('slots', { tool })).slots.some((s) => s.start === s1.start), 'the seat is free again');
 
 step('a held seat nobody pays for is let go; a late payment still finds it if the seat is free');
