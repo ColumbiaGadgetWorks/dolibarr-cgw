@@ -79,7 +79,7 @@ class OnboardingCron
 		$gate = new OnboardingMailGate($this->db);
 		dol_include_once('/onboarding/class/tab.class.php');
 		$tab = new OnboardingTab($this->db, $svc);
-		$this->output = $svc->dues()->dunning().'; '.$svc->signup()->cleanup().'; '.$svc->copyAllToMembers().'; '.$purchase->purge().'; '.$svc->fetchDocs().'; '.$gate->daily().'; '.$tab->daily();
+		$this->output = $svc->dues()->dunning().'; '.$svc->signup()->cleanup().'; '.$svc->copyAllToMembers().'; '.$svc->syncContactEmails().' contact emails updated; '.$purchase->purge().'; '.$svc->fetchDocs().'; '.$gate->daily().'; '.$tab->daily();
 		dol_include_once('/onboarding/class/filing.class.php');
 		try {
 			$this->output .= '; '.(new OnboardingFiling($this->db, $svc))->run();

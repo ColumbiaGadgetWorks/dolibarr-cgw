@@ -61,7 +61,7 @@ class OnboardingSignup
 			// The token rides in the fragment so it never reaches a server log.
 			$link = $base.'#t='.$token;
 			$body = $this->svc->template('ONBOARDING_MAIL_RESUME_BODY', $app, array('link' => $link));
-			$this->svc->mail($app->email, $this->svc->template('ONBOARDING_MAIL_RESUME_SUBJECT', $app), $body);
+			$this->svc->mail($this->svc->emailOf($app), $this->svc->template('ONBOARDING_MAIL_RESUME_SUBJECT', $app), $body);
 		}
 		return $token;
 	}
@@ -94,7 +94,7 @@ class OnboardingSignup
 		}
 		if ($existing) {
 			if ($existing->stage == 'complete') {
-				$this->svc->mail($existing->email, $this->svc->template('ONBOARDING_MAIL_ALREADY_SUBJECT', $existing), $this->svc->template('ONBOARDING_MAIL_ALREADY_BODY', $existing));
+				$this->svc->mail($this->svc->emailOf($existing), $this->svc->template('ONBOARDING_MAIL_ALREADY_SUBJECT', $existing), $this->svc->template('ONBOARDING_MAIL_ALREADY_BODY', $existing));
 			} else {
 				$this->issueToken($existing, true);
 			}

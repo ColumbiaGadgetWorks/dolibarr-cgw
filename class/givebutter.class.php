@@ -173,7 +173,8 @@ class OnboardingGivebutter
 
 	/**
 	 * Who a payment belongs to: a signup (by plan, contact or email), else a
-	 * member who was here before the signup form, by email or by a name only
+	 * member who was here before the signup form, by email (the card's own or its
+	 * Givebutter email) or by a name only
 	 * one member has. A member found that way gets an applicant row, so the
 	 * next payment matches by its Givebutter contact.
 	 *
@@ -188,7 +189,10 @@ class OnboardingGivebutter
 	{
 		$app = $this->match($contactId, $planId, $email);
 		if (!$app) {
-			$mid = $this->svc->memberFor($email, $first, $last);
+			$mid = $this->svc->memberByPayer($email);
+			if ($mid <= 0) {
+				$mid = $this->svc->memberFor($email, $first, $last);
+			}
 			if ($mid > 0) {
 				$app = $this->svc->applicantForMember($mid, $email);
 			}
@@ -430,8 +434,8 @@ class OnboardingGivebutter
 
 		if ($first) {
 			$missing = OnboardingService::paperworkDone($app) ? '' : "\n\nNote: their waiver, agreement or ID photo is still missing.";
-			$this->svc->mail(getDolGlobalString('ONBOARDING_STAFF_EMAIL'), 'New paying member: '.$app->firstname.' '.$app->lastname, $app->firstname.' '.$app->lastname.' <'.$app->email.'> has set up dues ('.price($amount).') and needs a badge.'.$missing);
-			$this->svc->mail($app->email, $this->svc->template('ONBOARDING_MAIL_WELCOME_SUBJECT', $app), $this->svc->template('ONBOARDING_MAIL_WELCOME_BODY', $app));
+			$this->svc->mail(getDolGlobalString('ONBOARDING_STAFF_EMAIL'), 'New paying member: '.$app->firstname.' '.$app->lastname, $app->firstname.' '.$app->lastname.' <'.$this->svc->emailOf($app).'> has set up dues ('.price($amount).') and needs a badge.'.$missing);
+			$this->svc->mail($this->svc->emailOf($app), $this->svc->template('ONBOARDING_MAIL_WELCOME_SUBJECT', $app), $this->svc->template('ONBOARDING_MAIL_WELCOME_BODY', $app));
 		}
 		return 'applied to applicant '.$app->rowid.($recorded ? ' (dues were already recorded)' : '');
 	}

@@ -508,7 +508,8 @@ the member's balance, and a **Buy** button. Nothing is installed on the phone.
 - **Money.** The module's own ledger, like the zone budgets: a balance is the sum of the
   member's entries. Every active member starts with **$5** (setup page, Member tab, Starting
   credit), new members as soon as they are active. Members add money on the Givebutter
-  **top-up campaign**: a payment there goes on the tab of the member with the payer's email,
+  **top-up campaign**: a payment there goes on the tab of the member with the payer's email
+  (the card's Email or Givebutter email),
   and they are emailed the new balance. One that matches nobody waits under Members,
   Onboarding, **Member tabs** (the membership team is emailed) for someone to assign it; the
   hourly sync tries those again. Staff with "Adjust member tabs" record cash put in the box,
@@ -1384,6 +1385,14 @@ token for votes) with the day it was put in and a **Rotate by** date. Saving a n
 From 14 days before the date the daily job emails the security owner, once a week, until a new
 key is saved. Keys put in before 0.39 show "not noted" until replaced or given a date.
 
+### Updating to 0.47
+
+A member can pay from someone else's Givebutter email without that person getting mail from
+Dolibarr. On the member card, put the member's own address in **Email** and the paying address in
+the new **Givebutter email (if different)**. See **How Givebutter is matched**. Everything the
+module sends, dues reminders included, now goes to the Email on the card; before, dues emails kept
+going to the address used at signup.
+
 ### Updating to 0.46.1
 
 Someone who is the only approver of an access service can now approve their own request. To have
@@ -1542,6 +1551,7 @@ must stay identical in both places.
 | `id_verified` | yes/no | the module on upload, or the import (`license` column). |
 | `discord_handle` | text | the module from the signup form. |
 | `payment_channel` | Givebutter / PayPal / Check / Cash / Venmo / None | the module (Givebutter) or staff. Only Givebutter members are chased for dues. |
+| `givebutter_email` | text | staff. Only when they pay from another address. Matches Givebutter payments; nothing is sent to it. |
 | `payment_state` | none / active / past_due / cancelled / lapsed | the module. |
 | `dues_waived_until` | date | staff. Scholarships and board-approved pauses. |
 | `notify_events`, `notify_news` | yes/no | the module from the signup form. |
@@ -1564,6 +1574,14 @@ applicant which address to use. Once a payment has matched, the Givebutter conta
 ids are remembered and used from then on. Only payments to the configured campaign count,
 and a recurring plan only affects membership after it has paid dues at least once, so a
 member's separate monthly donation cannot cancel their membership.
+
+When a member pays from another address, such as a partner's, set **Givebutter email (if
+different)** on their member card. Dues, training payments and tab top-ups from that address
+then count as theirs, and nothing is ever sent to it: mail goes to the card's **Email**. An
+address that is some member's own Email always counts as that member, and one entered as the
+Givebutter email of two members matches neither, so staff assign those payments by hand.
+The daily job also moves the contact made at signup, which gets the email updates, to the card's
+Email. Givebutter sends its own receipts to the paying address; that is not Dolibarr's.
 
 ## License
 

@@ -34,7 +34,7 @@ class OnboardingService
 	 * Extra fields on the member card. The same schema is defined in
 	 * CGWManagement/dolibarr/scripts/bootstrap.py (MEMBER_EXTRAFIELDS); keep the
 	 * two identical. Fields the applicant table mirrors are also put on the
-	 * contact card (see CONTACT_FIELDS). Format: label, type, size, position, unique.
+	 * contact card (see CONTACT_FIELDS). Format: label, type, size, position, unique, help.
 	 */
 	const MEMBER_FIELDS = array(
 		'member_code' => array('Member code (badge label, e.g. CGW-13)', 'varchar', 16, 110, 1),
@@ -45,6 +45,7 @@ class OnboardingService
 		'id_verified' => array('Photo ID on file', 'boolean', '', 150, 0),
 		'discord_handle' => array('Discord handle', 'varchar', 64, 170, 0),
 		'payment_channel' => array('Recurring payment channel', 'select', '', 190, 0),
+		'givebutter_email' => array('Givebutter email (if different)', 'varchar', 255, 195, 0, 'Only when someone pays from another address, such as a partner. Used to match their Givebutter payments, never to email anyone: everything Dolibarr sends goes to the Email on this card.'),
 		'payment_state' => array('Dues status', 'select', '', 200, 0),
 		'dues_waived_until' => array('Dues waived until', 'date', '', 210, 0),
 		'notify_events' => array('Notify: events', 'boolean', '', 220, 0),
@@ -183,7 +184,7 @@ class OnboardingService
 					}
 					continue;
 				}
-				$extrafields->addExtraField($name, $def[0], $def[1], $def[3], $def[2], $element, $def[4], 0, '', $param, 1, '', '1');
+				$extrafields->addExtraField($name, $def[0], $def[1], $def[3], $def[2], $element, $def[4], 0, '', $param, 1, '', '1', isset($def[5]) ? $def[5] : '');
 			}
 			self::migrateExtraFields($db, $extrafields, $element, $have);
 		}
@@ -1132,6 +1133,80 @@ You get at most one email an hour about this, and one more when it is fixed.");
 			return (int) $obj->rowid;
 		}
 		return 0;
+	}
+
+	/**
+	 * The member a Givebutter payment from this address belongs to: the email on
+	 * the card, else the card's Givebutter email (when only one member has it),
+	 * else the address they signed up with.
+	 *
+	 * @param string $email Email typed at checkout
+	 * @return int Member id, 0 when none or not sure
+	 */
+	public function memberByPayer($email)
+	{
+		$email = self::cleanEmail($email);
+		if ($email === '') {
+			return 0;
+		}
+		$id = $this->memberFor($email);
+		if ($id > 0) {
+			return $id;
+		}
+		$p = $this->db->prefix();
+		$res = $this->db->query("SELECT a.rowid FROM ".$p."adherent AS a INNER JOIN ".$p."adherent_extrafields AS e ON e.fk_object = a.rowid WHERE a.entity IN (".getEntity('adherent').") AND a.statut <> ".((int) Adherent::STATUS_EXCLUDED)." AND LOWER(TRIM(e.givebutter_email)) = '".$this->db->escape($email)."' LIMIT 2");
+		$n = $res ? $this->db->num_rows($res) : 0;
+		if ($n > 0) {
+			$obj = $this->db->fetch_object($res);
+			return $n == 1 ? (int) $obj->rowid : 0;
+		}
+		$app = $this->findByEmail($email);
+		return $app ? (int) $app->fk_adherent : 0;
+	}
+
+	/**
+	 * Where to write to someone: the email on their member card, which staff may
+	 * have changed since they signed up, else the one they signed up with.
+	 *
+	 * @param object $app Applicant row
+	 * @return string Email
+	 */
+	public function emailOf($app)
+	{
+		if ($app->fk_adherent > 0) {
+			$res = $this->db->query("SELECT email FROM ".$this->db->prefix()."adherent WHERE rowid = ".((int) $app->fk_adherent));
+			$obj = $res ? $this->db->fetch_object($res) : null;
+			if ($obj && isValidEmail(trim((string) $obj->email))) {
+				return self::cleanEmail($obj->email);
+			}
+		}
+		return (string) $app->email;
+	}
+
+	/**
+	 * Email updates go to the contact card made at signup. When the email on the
+	 * member card was changed since, move the contact to it. A contact changed by
+	 * hand, in another name, or whose address opted out is left alone.
+	 *
+	 * @return int Contacts changed
+	 */
+	public function syncContactEmails()
+	{
+		global $conf;
+		$p = $this->db->prefix();
+		$res = $this->db->query("SELECT c.rowid, a.email FROM ".$p."onboarding_applicant AS o INNER JOIN ".$p."socpeople AS c ON c.rowid = o.fk_socpeople INNER JOIN ".$p."adherent AS a ON a.rowid = o.fk_adherent WHERE o.entity = ".((int) $conf->entity)." AND LOWER(c.email) = LOWER(o.email) AND LOWER(a.email) <> LOWER(c.email) AND LOWER(c.firstname) = LOWER(o.firstname) AND LOWER(c.lastname) = LOWER(o.lastname) AND NOT EXISTS (SELECT u.rowid FROM ".$p."mailing_unsubscribe AS u WHERE LOWER(u.email) = LOWER(c.email))");
+		$rows = array();
+		while ($res && ($obj = $this->db->fetch_object($res))) {
+			$rows[] = $obj;
+		}
+		$n = 0;
+		foreach ($rows as $obj) {
+			$to = trim((string) $obj->email);
+			if (isValidEmail($to) && $this->db->query("UPDATE ".$p."socpeople SET email = '".$this->db->escape($to)."' WHERE rowid = ".((int) $obj->rowid))) {
+				$n++;
+			}
+		}
+		return $n;
 	}
 
 	/**

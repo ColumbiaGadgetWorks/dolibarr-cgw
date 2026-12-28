@@ -201,7 +201,7 @@ class OnboardingDues
 				} else {
 					$body = $this->svc->template('ONBOARDING_MAIL_REMINDER_BODY', $app, array('days_left' => (string) $left));
 				}
-				if (!$this->svc->mail($app->email, $this->svc->template('ONBOARDING_MAIL_REMINDER_SUBJECT', $app), $body)) {
+				if (!$this->svc->mail($this->svc->emailOf($app), $this->svc->template('ONBOARDING_MAIL_REMINDER_SUBJECT', $app), $body)) {
 					// Not marked as sent: tomorrow's run tries again.
 					$failed++;
 					continue;
@@ -335,7 +335,7 @@ class OnboardingDues
 		}
 		$access = !empty($adh->array_options['options_access_enabled']);
 		$mail = $asked ? 'ONBOARDING_MAIL_CANCELLED_' : 'ONBOARDING_MAIL_LAPSED_';
-		$this->svc->mail($app->email, $this->svc->template($mail.'SUBJECT', $app), $this->svc->template($mail.'BODY', $app));
-		$this->svc->mail(getDolGlobalString('ONBOARDING_STAFF_EMAIL'), 'Membership ended: '.$app->firstname.' '.$app->lastname, $app->firstname.' '.$app->lastname.' <'.$app->email.'> is now non-paying'.($asked ? ': they cancelled their membership.' : '.').($badge !== '' ? ' Badge '.$badge.($access ? ' still has access and should be turned off.' : ' is already marked as having no access.') : ' No badge is recorded for them.'));
+		$this->svc->mail($this->svc->emailOf($app), $this->svc->template($mail.'SUBJECT', $app), $this->svc->template($mail.'BODY', $app));
+		$this->svc->mail(getDolGlobalString('ONBOARDING_STAFF_EMAIL'), 'Membership ended: '.$app->firstname.' '.$app->lastname, $app->firstname.' '.$app->lastname.' <'.$this->svc->emailOf($app).'> is now non-paying'.($asked ? ': they cancelled their membership.' : '.').($badge !== '' ? ' Badge '.$badge.($access ? ' still has access and should be turned off.' : ' is already marked as having no access.') : ' No badge is recorded for them.'));
 	}
 }
