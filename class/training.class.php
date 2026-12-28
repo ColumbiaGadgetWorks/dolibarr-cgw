@@ -116,7 +116,7 @@ class OnboardingTraining
 			return dol_trunc((string) (isset($t[$k]) ? $t[$k] : ''), $max, 'right', 'UTF-8', 1);
 		};
 
-		$trainee = $this->memberByEmail($email);
+		$trainee = $this->svc->memberByPayer($email);
 		$id = OnboardingSql::insert($this->db, 'onboarding_training', array(
 			'entity' => (int) $conf->entity,
 			'gb_transaction_id' => $txid,
@@ -139,12 +139,12 @@ class OnboardingTraining
 			return 'duplicate'; // Lost a race with another delivery.
 		}
 
-		// A booking from the same email at another price: the payer changed the amount at checkout.
+		// A booking from the same person at another price: the payer changed the amount at checkout.
 		$since = $this->db->idate(OnboardingService::now() - 86400);
-		$near = $booking->bookingsWhere("email = '".$this->db->escape($email)."' AND gb_transaction_id IS NULL AND (status = 'held' OR (status = 'expired' AND hold_until >= '".$since."'))", 'b.rowid DESC');
+		$near = $booking->bookingsWhere($booking->paidBy($email)." AND gb_transaction_id IS NULL AND (status = 'held' OR (status = 'expired' AND hold_until >= '".$since."'))", 'b.rowid DESC');
 		if ($near) {
 			$v = array_merge($booking->vars($near[0], 'staff'), array('paid_now' => price($amount), 'tx' => $txid));
-			$booking->mailTpl('wrong_amount', $email, array_merge($booking->vars($near[0]), array('paid_now' => price($amount))));
+			$booking->mailTpl('wrong_amount', (string) $near[0]->email, array_merge($booking->vars($near[0]), array('paid_now' => price($amount))));
 			$booking->mailTpl('staff_wrong_amount', $booking->staffEmails(), $v);
 			return 'training '.$id.' paid without a booking: '.price($amount).' for '.$near[0]->ref.', which costs '.price($near[0]->price);
 		}

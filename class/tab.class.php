@@ -692,7 +692,7 @@ class OnboardingTab
 			return 'ignored: no amount';
 		}
 		$email = OnboardingService::cleanEmail(isset($t['email']) ? $t['email'] : '');
-		$m = $this->memberByEmail($email);
+		$m = $this->payer($email);
 		$when = !empty($t['transacted_at']) ? strtotime((string) $t['transacted_at']) : 0;
 		$id = $this->post(array(
 			'fk_adherent' => $m ? (int) $m->rowid : 0,
@@ -713,6 +713,16 @@ class OnboardingTab
 		}
 		$this->receipt($m, $amount);
 		return 'applied: tab top-up of '.self::money($amount).' for member '.((int) $m->rowid);
+	}
+
+	/**
+	 * @param string $email Email typed at Givebutter
+	 * @return object|null The member whose tab it goes on
+	 */
+	private function payer($email)
+	{
+		$m = $this->memberByEmail($email);
+		return $m ? $m : $this->memberById($this->svc->memberByPayer($email));
 	}
 
 	/**
@@ -740,7 +750,7 @@ class OnboardingTab
 		}
 		$n = 0;
 		foreach ($rows as $o) {
-			$m = $this->memberByEmail((string) $o->email);
+			$m = $this->payer((string) $o->email);
 			if ($m && $this->assign((int) $o->rowid, (int) $m->rowid)) {
 				$n++;
 			}

@@ -49,6 +49,8 @@ if ($job == 'daily') {
 	echo $svc->givebutter()->reconcile()."\n";
 } elseif ($job == 'retry') {
 	echo $svc->givebutter()->retryUnmatched()."\n";
+} elseif ($job == 'contactemails') {
+	echo $svc->syncContactEmails()."\n";
 } elseif ($job == 'dues') {
 	// The dues import's calendar month for a Givebutter payment made DAYS ago.
 	// dues import ID DAYS: subscription "Givebutter <date> Name" from DAYS+27 days
