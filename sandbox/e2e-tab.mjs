@@ -202,6 +202,18 @@ step('a correction by staff');
 assert.match(tab('adjust', String(bobId), '-2.5', 'Took a water without tapping'), /Recorded -\$2\.50/);
 assert.equal(money(tab('balance', String(bobId))), 12.5);
 
+step('a top-up from the Givebutter email on the card: on their tab, the receipt to their own email');
+const partner = `tab-partner-${ts}@example.test`;
+await pay(partner, 4, { silent: true });
+console.log(tick('sync'));
+assert.ok(JSON.parse(tab('unmatched')).find((u) => u.email === partner));
+composeExec(['db', 'mariadb', '-udolidbuser', '-pdolidbpass', 'dolidb', '-e', `UPDATE llx_adherent_extrafields SET givebutter_email = '${partner}' WHERE fk_object = ${bobId}`], { encoding: 'utf8' });
+const topped = await pay(partner, 10);
+assert.match(topped.delivery.status, /applied: tab top-up/, topped.delivery.status);
+assert.equal(money(tab('balance', String(bobId))), 22.5);
+assert.ok((await mails(bob)).includes('Added $10.00 to your member tab'));
+assert.deepEqual(await mails(partner), [], 'nothing is sent to the paying address');
+
 step('a member who is no longer active keeps their balance but cannot buy or set up a phone');
 tab('status', String(aliceId), '0');
 r = await api('tabstate', { token });

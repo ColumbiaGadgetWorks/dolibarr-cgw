@@ -1308,7 +1308,31 @@ class OnboardingBooking
 	}
 
 	/**
-	 * A training-campaign payment: find the booking it pays for. Same email,
+	 * SQL for the bookings a Givebutter payment from this address may pay for:
+	 * those made with it, or with the email on the payer's member card.
+	 *
+	 * @param string $email Email typed at checkout
+	 * @return string Condition on the booking's email
+	 */
+	public function paidBy($email)
+	{
+		$emails = array($email);
+		$id = $this->svc->memberByPayer($email);
+		if ($id > 0) {
+			$res = $this->db->query("SELECT email FROM ".$this->db->prefix()."adherent WHERE rowid = ".((int) $id));
+			$o = $res ? $this->db->fetch_object($res) : null;
+			if ($o && OnboardingService::cleanEmail($o->email) !== '') {
+				$emails[] = OnboardingService::cleanEmail($o->email);
+			}
+		}
+		$db = $this->db;
+		return "email IN (".implode(', ', array_map(function ($e) use ($db) {
+			return "'".$db->escape($e)."'";
+		}, array_unique($emails))).")";
+	}
+
+	/**
+	 * A training-campaign payment: find the booking it pays for. Same person,
 	 * waiting for payment (or let go of in the last day), price equal to what
 	 * was given.
 	 *
@@ -1324,7 +1348,7 @@ class OnboardingBooking
 			return '';
 		}
 		$since = $this->db->idate(OnboardingService::now() - 86400);
-		$rows = $this->bookingsWhere("email = '".$this->db->escape($email)."' AND gb_transaction_id IS NULL AND ABS(price - ".price2num($given).") < 0.005 AND (status = 'held' OR (status = 'expired' AND hold_until >= '".$since."'))", 'b.rowid DESC');
+		$rows = $this->bookingsWhere($this->paidBy($email)." AND gb_transaction_id IS NULL AND ABS(price - ".price2num($given).") < 0.005 AND (status = 'held' OR (status = 'expired' AND hold_until >= '".$since."'))", 'b.rowid DESC');
 		foreach ($rows as $b) {
 			$r = $this->applyPayment($b, $t);
 			if ($r !== '') {

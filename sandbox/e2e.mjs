@@ -42,6 +42,7 @@ async function api(action, body = {}, key = KEY) {
 const mock = async (path, body = {}) => (await post(`${MOCK}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
 const tickIn = (input, ...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8', input }).trim();
 const tick = (...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/var/www/html/custom/onboarding/sandbox/tick.php', ...args], { encoding: 'utf8' }).trim();
+const sql = (q) => composeExec(['db', 'mariadb', '-N', '-udolidbuser', '-pdolidbpass', 'dolidb', '-e', q], { encoding: 'utf8' }).trim();
 const dumpOf = (who) => JSON.parse(tick('dump', who).split('\n').pop());
 const dump = () => dumpOf(email);
 async function mailTo(addr) {
@@ -155,6 +156,45 @@ step('an unmatched payment matches once the member is added');
 tick('purchase', 'member', strangerEmail, '', 'Stan', 'Ger');
 assert.equal(tick('retry'), '1');
 assert.equal(dumpOf(strangerEmail).member.subscriptions, 1);
+step('paying from a partner\'s address: the dues count, and only the member is written to');
+{
+  const n = Date.now();
+  const own = `own-${n}@example.test`;
+  const partner = `partner-${n}@example.test`;
+  const oid = tick('purchase', 'member', own, '', 'Owen', `Own${n}`);
+  const early = await mock('/control/pay', { email: partner, amount: 50, first_name: 'Pat', last_name: 'Ner' });
+  assert.match(early.delivery.status, /unmatched/, early.delivery.status);
+  sql(`UPDATE llx_adherent_extrafields SET givebutter_email = ' ${partner.toUpperCase()} ' WHERE fk_object = ${oid}`);
+  assert.equal(tick('retry'), '1', 'the waiting payment matches once the card has the Givebutter email');
+  assert.equal(dumpOf(own).member.subscriptions, 1);
+  // On two cards it is anyone's guess: staff assign it.
+  const both = `both-${n}@example.test`;
+  for (const who of ['One', 'Two']) {
+    const id = tick('purchase', 'member', `${who.toLowerCase()}-${n}@example.test`, '', who, `Shared${n}`);
+    sql(`UPDATE llx_adherent_extrafields SET givebutter_email = '${both}' WHERE fk_object = ${id}`);
+  }
+  assert.match((await mock('/control/pay', { email: both, amount: 50, first_name: 'Bo', last_name: 'Th' })).delivery.status, /unmatched/);
+
+  // Signed up with the partner's address, and staff put the member's own on the card later.
+  const signup = `signup-${n}@example.test`;
+  const mine = `mine-${n}@example.test`;
+  const mid = tick('purchase', 'member', signup, '', 'Mick', `Mine${n}`);
+  assert.match((await mock('/control/pay', { email: signup, amount: 50 })).delivery.status, /applied/);
+  sql(`INSERT INTO llx_socpeople (entity, firstname, lastname, email, statut, datec, fk_user_creat) VALUES (1, 'Mick', 'Mine${n}', '${signup}', 1, NOW(), 1)`);
+  sql(`UPDATE llx_onboarding_applicant SET fk_socpeople = (SELECT MAX(rowid) FROM llx_socpeople WHERE email = '${signup}') WHERE fk_adherent = ${mid}`);
+  sql(`UPDATE llx_adherent SET email = '${mine}' WHERE rowid = ${mid}`);
+  assert.equal(tick('contactemails'), '1', 'the contact that gets the email updates moves too');
+  assert.equal(sql(`SELECT c.email FROM llx_socpeople c INNER JOIN llx_onboarding_applicant o ON o.fk_socpeople = c.rowid WHERE o.fk_adherent = ${mid}`), mine);
+  assert.equal(tick('contactemails'), '0');
+  // That payment was two months ago, and nothing came since.
+  sql(`UPDATE llx_onboarding_payment p INNER JOIN llx_onboarding_applicant o ON o.rowid = p.fk_applicant SET p.transacted_at = NOW() - INTERVAL 60 DAY WHERE o.fk_adherent = ${mid}`);
+  sql(`UPDATE llx_adherent SET datefin = NOW() - INTERVAL 20 DAY WHERE rowid = ${mid}`);
+  tick('dues', 'run');
+  assert.ok((await mailTo(mine)).length > 0, 'the dues email goes to the address on the card');
+  assert.match((await mock('/control/pay', { email: signup, amount: 50 })).delivery.status, /applied/, 'payments from the old address still match');
+  for (const quiet of [partner, both, signup]) assert.deepEqual(await mailTo(quiet), [], `nothing is sent to ${quiet}`);
+}
+
 step('PayPal members: reminders like Givebutter members, but only while the PayPal sync is up to date');
 const ppEmail = `paypal-${Date.now()}@example.test`;
 const ppId = tick('purchase', 'member', ppEmail, '', 'Pay', 'Pal');

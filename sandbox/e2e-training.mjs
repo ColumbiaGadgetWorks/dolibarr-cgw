@@ -216,6 +216,20 @@ assert.match((await pay(mo, 5)).delivery.status, /paid/);
 assert.equal(show(b2.ref).status, 'confirmed');
 assert.ok(await heard(trainerEmail, `Another booking: ${toolName}`));
 
+step('a member paying from the Givebutter email on their card: their booking is paid, the mail is theirs');
+const pia = `pia-${ts}@example.test`;
+const partner = `pia-partner-${ts}@example.test`;
+const piaId = tick('purchase', 'member', pia, `CGW-P${ts % 1000}`, 'Pia', 'Partner');
+sql(`UPDATE llx_adherent_extrafields SET givebutter_email = '${partner}' WHERE fk_object = ${piaId}`);
+await ready(pia);
+const bp = await api('book', { email: pia, tool, slot: s2.slot, start: s2.start });
+assert.match((await pay(partner, 1)).delivery.status, new RegExp(`paid without a booking: .*1.* for ${bp.ref}`));
+assert.ok(await heard(pia, 'did not match your booking'));
+assert.match((await pay(partner, bp.amount)).delivery.status, /paid/);
+assert.notEqual(show(bp.ref).status, 'held');
+assert.deepEqual(await mails(partner), [], 'nothing is sent to the paying address');
+sql(`UPDATE llx_onboarding_booking SET status = 'cancelled' WHERE ref = '${bp.ref}'`);
+
 step('a member with no paid-until date (imported, or paying by hand) still gets the member price');
 const hal = `hal-${ts}@example.test`;
 const halId = tick('purchase', 'member', hal, `CGW-H${ts % 1000}`, 'Hal', 'Hand');
