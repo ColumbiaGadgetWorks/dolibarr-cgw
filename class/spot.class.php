@@ -309,6 +309,9 @@ class OnboardingSpots
 			'trainer' => (string) $b->trainer_first, 'when' => 'now', 'wiki' => (string) $b->wiki_url,
 			'expires' => gmdate('Y-m-d\TH:i:s\Z', $until), 'expires_label' => OnboardingBooking::fmt($until, 'g:i A'),
 		);
+		if ($person['kind'] == 'member' && $person['member']) {
+			$out['tab'] = $this->bk->tab()->balance((int) $person['member']->rowid);
+		}
 		if ($person['kind'] != 'new' && $person['needs']) {
 			$app = $this->bk->applicantFor($person);
 			$out['sign'] = $app ? $this->svc->signup()->issueToken($app, false) : '';
@@ -318,6 +321,36 @@ class OnboardingSpots
 			$out['status'] = 'paid';
 		}
 		return $out;
+	}
+
+	/**
+	 * A member pays an on-the-spot training from their tab.
+	 *
+	 * @param string $ref Booking ref
+	 * @param string $key Its token
+	 * @return array<string,mixed> As spotInfo()
+	 */
+	public function spotTab($ref, $key)
+	{
+		$info = $this->spotInfo($ref, $key);
+		if (empty($info['ok']) || $info['status'] != 'held') {
+			return $info;
+		}
+		if (!isset($info['tab'])) {
+			return array('ok' => false, 'error' => 'tab_member', 'http' => 409);
+		}
+		if ($info['needs']) {
+			return array('ok' => false, 'error' => 'paperwork', 'needs' => $info['needs'], 'http' => 409);
+		}
+		$b = $this->spotByKey($ref, $key);
+		// Once per booking, so pressing twice cannot charge the tab twice.
+		$row = $this->bk->tab()->trainingFee((int) $b->fk_adherent, (int) $b->rowid, (float) $b->price, $b->tool.' training, on the spot ('.$b->ref.')');
+		if (!$row) {
+			return array('ok' => false, 'error' => 'tab_short', 'balance' => $info['tab'], 'amount' => $info['amount'], 'http' => 409);
+		}
+		$this->bk->saveBooking((int) $b->rowid, array('pay_method' => 'tab'), "status = 'held' AND gb_transaction_id IS NULL");
+		$this->bk->applyPayment($this->bk->booking((int) $b->rowid), array('id' => 'tab-'.$row, 'amount' => (float) $b->price, 'fee' => 0));
+		return $this->spotInfo($ref, $key);
 	}
 
 	/**
@@ -340,7 +373,8 @@ class OnboardingSpots
 	}
 
 	/**
-	 * Paid: the trainee hears so, and the trainer gets the buttons to say it was done.
+	 * Paid: the trainer gets the buttons to say it was done. The trainee sees it on
+	 * the page they paid on, and is emailed when the training is recorded.
 	 *
 	 * @param object $b Booking
 	 * @return void
@@ -352,7 +386,6 @@ class OnboardingSpots
 			return;
 		}
 		$b = $this->bk->booking((int) $b->rowid);
-		$this->bk->mailTpl('spot_paid', $b->email, $this->bk->vars($b));
 		$this->bk->mailTpl('spot_trainer_paid', $b->trainer_email, $this->bk->vars($b, 'trainer'));
 	}
 

@@ -114,13 +114,13 @@ if ($action == 'trainings') {
 	onboarding_reply(array('ok' => true, 'trainings' => $training->trainedOn(isset($in['email']) ? (string) $in['email'] : '')));
 }
 
-if (in_array($action, array('catalog', 'slots', 'dates', 'trainee', 'traineenew', 'signlink', 'book', 'bookingstatus', 'lookup', 'closeddays', 'notifyback', 'websitereport', 'classinfo', 'classjoin', 'spotstart', 'spotinfo', 'spotnew'), true)) {
+if (in_array($action, array('catalog', 'slots', 'dates', 'trainee', 'traineenew', 'signlink', 'book', 'bookingstatus', 'lookup', 'closeddays', 'notifyback', 'websitereport', 'classinfo', 'classjoin', 'spotstart', 'spotinfo', 'spotnew', 'spottab'), true)) {
 	// Training bookings (class/booking.class.php). Turnstile and per-IP limits are
 	// the Worker's. Answers about a person say only what the booking page needs:
 	// member or not, what is left to sign, a masked name for the lookup.
 	dol_include_once('/onboarding/class/booking.class.php');
 	$booking = new OnboardingBooking($db, $svc);
-	if (in_array($action, array('trainee', 'traineenew', 'signlink', 'book', 'spotstart'), true) && !OnboardingService::trainingOpenTo(isset($in['email']) ? (string) $in['email'] : '')) {
+	if (in_array($action, array('trainee', 'traineenew', 'signlink', 'book', 'spotstart', 'classjoin'), true) && !OnboardingService::trainingOpenTo(isset($in['email']) ? (string) $in['email'] : '')) {
 		// Test mode: nobody else can start (or pay for) a booking they would hear nothing about.
 		onboarding_reply(array('ok' => false, 'error' => 'paused', 'http' => 409));
 	}
@@ -190,6 +190,9 @@ if (in_array($action, array('catalog', 'slots', 'dates', 'trainee', 'traineenew'
 	}
 	if ($action == 'spotinfo') {
 		onboarding_reply($booking->spots()->spotInfo(isset($in['ref']) ? (string) $in['ref'] : '', isset($in['key']) ? (string) $in['key'] : ''));
+	}
+	if ($action == 'spottab') {
+		onboarding_reply($booking->spots()->spotTab(isset($in['ref']) ? (string) $in['ref'] : '', isset($in['key']) ? (string) $in['key'] : ''));
 	}
 	if ($action == 'spotnew') {
 		onboarding_reply($booking->spots()->spotNew($in));

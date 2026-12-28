@@ -269,21 +269,21 @@ assert.equal(show(b3.ref).status, 'expired');
 assert.match((await pay(full, 10)).delivery.status, /paid/);
 assert.equal(show(b3.ref).status, 'confirmed', 'the session was confirmed already');
 
-step('day of the session, then the questions to the trainer at the end, an hour on, a day on');
+step('day of the session, then one question to the trainer for everyone at the end, and a day on');
 const end1 = minutesUntil(s1.start) + 60;
 tick('bookings', String(end1 + 1));
 assert.ok(await heard(trainerEmail, `How did the ${toolName} training go?`));
 const how = await asks(`How did the ${toolName} training go?`);
 assert.ok(how.length >= 1, 'asked on Discord too');
-assert.deepEqual(how[0].card.buttons.map((b) => b.action), ['trained', 'notyet', 'noshow', 'other']);
+assert.deepEqual(how[0].card.buttons.map((b) => b.action), ['all'], 'one card for both trainees');
 const afterCount = async () => (await subjects(trainerEmail)).filter((s) => s.includes('How did the')).length;
 const n0 = await afterCount();
 tick('bookings', String(end1 + 5));
 assert.equal(await afterCount(), n0, 'not again five minutes later');
 tick('bookings', String(end1 + 61));
-assert.equal(await afterCount(), n0 + 2, 'one hour on, for each trainee');
+assert.equal(await afterCount(), n0, 'nor an hour on');
 tick('bookings', String(end1 + 24 * 60 + 1));
-assert.equal(await afterCount(), n0 + 4, 'a day on');
+assert.equal(await afterCount(), n0 + 1, 'a day on, once for both');
 
 step('the trainer says Nina was trained: recorded, tagged, split 50/50 after the fee, emailed');
 const trainedLink = bk('link', b1.ref, 'trainer') + '&a=trained';
