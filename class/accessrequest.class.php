@@ -311,7 +311,7 @@ class OnboardingAccessRequest
 
 	/**
 	 * Who decides a request: the members holding one of the service's approver roles,
-	 * else the security owners. Never the person asking.
+	 * else the security owners. The person asking decides only when nobody else could.
 	 *
 	 * @param object $s Service
 	 * @param string $requester The member's email
@@ -327,13 +327,17 @@ class OnboardingAccessRequest
 				$out[] = OnboardingService::cleanEmail($e);
 			}
 		}
-		$out = array_values(array_diff(array_unique(array_filter($out, 'strlen')), array($requester)));
+		$out = array_unique(array_filter($out, 'strlen'));
+		$own = in_array($requester, $out, true);
+		$out = array_values(array_diff($out, array($requester)));
 		if (!$out) {
 			dol_include_once('/onboarding/class/security.class.php');
 			$sec = new OnboardingSecurity($this->db, $this->svc);
-			$out = array_values(array_diff(array_unique(array_map(array('OnboardingService', 'cleanEmail'), $sec->owners())), array($requester)));
+			$out = array_unique(array_map(array('OnboardingService', 'cleanEmail'), $sec->owners()));
+			$own = $own || in_array($requester, $out, true);
+			$out = array_values(array_diff($out, array($requester)));
 		}
-		return $out;
+		return $out || !$own || $requester === '' ? $out : array($requester);
 	}
 
 	/**
@@ -590,11 +594,11 @@ class OnboardingAccessRequest
 		if (!$row || $row->status != 'pending') {
 			return 'closed';
 		}
-		if ($email !== '' && $email === OnboardingService::cleanEmail($row->email)) {
-			return 'self';
-		}
 		$s = $this->ac->service((int) $row->fk_service);
 		$approvers = $s ? $this->approvers($s, (string) $row->email) : array();
+		if ($email !== '' && $email === OnboardingService::cleanEmail($row->email) && !in_array($email, $approvers, true)) {
+			return 'self';
+		}
 		if (!$admin && !in_array($email, $approvers, true)) {
 			return 'not-approver';
 		}
@@ -727,7 +731,7 @@ class OnboardingAccessRequest
 			'already' => 'You had already approved it.',
 			'closed' => 'It was already decided or withdrawn. Nothing changed.',
 			'not-approver' => 'You are no longer one of its approvers. Nothing changed.',
-			'self' => 'You cannot decide your own request.',
+			'self' => 'Someone else can approve this, so you cannot decide your own request.',
 		);
 		$req = $this->fetch((int) $row->fk_object);
 		if ($r == 'approved' && $req && $req->status == 'failed') {

@@ -146,7 +146,7 @@ if (GETPOSTISSET('r')) {
 		'done' => 'Thank you. Your approval is recorded; it is waiting for the others.',
 		'rejected' => 'Rejected. The member has been told.',
 		'already' => 'You had already approved it.',
-		'self' => 'You cannot decide your own request.',
+		'self' => 'Someone else can approve this, so you cannot decide your own request.',
 		'not-approver' => 'You are not one of the people who may decide this request (any more).',
 	);
 	if ($said !== '' && isset($says[$said])) {

@@ -1336,7 +1336,8 @@ token**).
   (what the service requires: paid-up membership, a role tag, a training), and what they
   already hold or asked for. They say why and press **Ask for it**, or withdraw a request.
 - The approvers are the members holding one of the service's **approver roles**, else the
-  security owners (setup, Security). Nobody decides their own request. Each approver is asked
+  security owners (setup, Security). While there is only one, that person can approve their own
+  request; with a second approver, the other one decides. Each approver is asked
   on Discord when they are on it (Approve, Reject with a reason), else by email with Approve
   and Reject links; opening a link decides nothing, its button does. Administrators can decide
   on **Members → Onboarding → Access services → Requests** too.
@@ -1382,6 +1383,12 @@ token for votes) with the day it was put in and a **Rotate by** date. Saving a n
 (rotate by a year later); the date can be changed there, and an empty date means no reminder.
 From 14 days before the date the daily job emails the security owner, once a week, until a new
 key is saved. Keys put in before 0.39 show "not noted" until replaced or given a date.
+
+### Updating to 0.46.1
+
+Someone who is the only approver of an access service can now approve their own request. To have
+someone else decide, give a second member one of the service's approver roles. The trainer's email
+about someone who is no longer coming now says who, and whether they cancelled or moved.
 
 ### Updating to 0.46
 

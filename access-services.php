@@ -164,7 +164,7 @@ if ($action == 'edit') {
 		$row('Targets', '<textarea name="targets" class="quatrevingtpercent" rows="3" spellcheck="false">'.$v('targets').'</textarea>', 'A JSON list of what one approval gives, e.g. <code>[{"type":"authentik","group":"cgw-member"}, {"type":"github","team":"cgw-staff"}]</code>. Types: '.implode(', ', array_map(function ($t, $k) {
 			return $t.' ('.$k.')';
 		}, array_keys(OnboardingAccess::TARGET_TYPES), OnboardingAccess::TARGET_TYPES)).'. The authentik groups '.implode(' and ', OnboardingAccess::REFUSED_GROUPS).' are never given this way.');
-		$row('Approver roles', '<input name="approver_roles" class="minwidth300" value="'.$v('approver_roles').'">', 'Role tags whose holders decide, comma separated, e.g. security, treasurer. Nobody approves their own request.');
+		$row('Approver roles', '<input name="approver_roles" class="minwidth300" value="'.$v('approver_roles').'">', 'Role tags whose holders decide, comma separated, e.g. security, treasurer. An approver decides their own request only while there is no other approver.');
 		$row('Approvals needed', '<input name="approvals_needed" class="width50" value="'.$v('approvals_needed', '1').'">', '0: given without asking anyone.');
 		$row('Requires', '<input name="requires" class="minwidth400" value="'.$v('requires').'" spellcheck="false">', 'A JSON list of what a member needs to ask, e.g. <code>["membership", "role:security", "training:laser"]</code>. Empty: anyone with a member card.');
 		$row('Protected', '<input type="checkbox" name="protected" value="1"'.($s && !empty($s->protected) ? ' checked' : '').'>', 'Never taken away automatically, even when the member stops meeting the requirements.');
