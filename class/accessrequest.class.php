@@ -4,6 +4,7 @@
  */
 
 dol_include_once('/onboarding/class/access.class.php');
+dol_include_once('/onboarding/class/provisioner/vaulthelper.class.php');
 dol_include_once('/onboarding/class/purchase.class.php');
 
 /**
@@ -701,7 +702,8 @@ class OnboardingAccessRequest
 		}
 		if ($vault !== '') {
 			$out .= "\n\nPassword vault: ".($links ? 'within 15 minutes of creating your account, the vault emails you an invitation. ' : 'the vault emails you an invitation (not if you were in it before). ')
-				."Open it, or go to ".$vault." , and choose Use single sign-on with this email address. The first time, you choose a master password; nobody can recover it for you.";
+				."Open it, or go to ".$vault." , and choose Use single sign-on with this email address. The first time, you choose a master password; nobody can recover it for you."
+				.(OnboardingVaultHelper::exists() ? " The shared passwords show up within 15 minutes of accepting." : '');
 		}
 		if ($key) {
 			$out .= "\n\nAPI key: show it to yourself here (the link works for ".self::LINK_HOURS." hours):\n\n".$this->memberLink($memberId)
