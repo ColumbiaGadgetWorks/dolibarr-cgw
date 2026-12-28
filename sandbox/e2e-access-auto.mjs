@@ -174,7 +174,7 @@ try {
   assert.ok(Object.values(statuses(will)).every((s) => s === 'active'), JSON.stringify(statuses(will)));
   assert.match(await mailText(email, /Your account is ready/), /AI gateway/);
   assert.equal((await sv()).vault[email], 'invited', 'now the vault invites them');
-  assert.match(ac('settle'), /0 waiting/);
+  assert.match(ac('settle'), /0 done/);
   assert.equal((await mails(email, /Your account is ready/)).length, 1, 'told once');
   assert.equal((await sv()).keys[0].key, key2, 'their key was left alone');
 

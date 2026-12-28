@@ -171,7 +171,12 @@ try {
   step('pausing while invited warns that the invitation still gives the group');
   g = ac('revoke', bob, llmRef, 'pause', 'admin');
   assert.equal(g.ok, true);
-  assert.match(ac('log', bob)[0].detail, /has no authentik account; the invitation dolibarr-m\d+-\d+ \(until .*\) would still add them to cgw-litellm/);
+  assert.match(ac('log', bob)[0].detail, /has no authentik account \(admin\)$/, 'it never carried this one');
+  g = ac('revoke', bob, dolibarrRef, 'pause', 'admin');
+  assert.equal(g.ok, true);
+  assert.match(ac('log', bob)[0].detail, /has no authentik account; the invitation dolibarr-m\d+-\d+ \(until .*\) would still add them to cgw-dolibarr/);
+  assert.equal(ac('grant', bob, dolibarrRef).ok, true);
+  assert.equal(grantOf(bob, dolibarrRef).status, 'invited');
 
   step('after signing up, granting again finds the account');
   await ak({ enroll: { invitation: newest.pk, username: `bob${short}` } });
