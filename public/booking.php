@@ -10,6 +10,7 @@
  *
  *   GET  .../custom/onboarding/public/booking.php?b=BOOKING&w=trainer|trainee&k=SIGNATURE[&a=ACTION]
  *   GET  .../custom/onboarding/public/booking.php?c=CLASS&k=SIGNATURE
+ *   GET  .../custom/onboarding/public/booking.php?n=TRAINER&k=SIGNATURE (their training nights)
  *   GET  .../custom/onboarding/public/booking.php?t=TRAINER&x=UNTIL&k=SIGNATURE (on the spot)
  *   POST the same, with do=ACTION and the action's fields
  *
@@ -125,6 +126,39 @@ $do = GETPOST('do', 'aZ09');
 $post = $_SERVER['REQUEST_METHOD'] === 'POST';
 $now = OnboardingService::now();
 
+// ---------------------------------------------------------------- a trainer's nights: what they took, and when they can't come
+$nightsOf = (int) GETPOST('n', 'int');
+if ($nightsOf > 0) {
+	if (!hash_equals($bk->sign('nights:'.$nightsOf), (string) $key)) {
+		onboarding_booking_page('Link not valid', '<p>This link is not valid. Reply to the email it came in and we will sort it out.</p>', 403);
+	}
+	$hidden = array('n' => (string) $nightsOf, 'k' => $key);
+	$nights = $bk->schedule()->nights();
+	$html = '';
+	$at = (int) GETPOST('start', 'int');
+	if ($post && in_array($at, $nights, true) && $do == 'away') {
+		$html = '<p class="ok">'.dol_escape_htmltag($bk->trainerAway($nightsOf, $at)).'</p>';
+	} elseif ($post && in_array($at, $nights, true) && $do == 'back') {
+		$bk->schedule()->setAway($nightsOf, $at, false);
+		$html = '<p class="ok">Noted: you can be asked about '.dol_escape_htmltag(OnboardingBooking::fmt($at, 'l j F')).' again.</p>';
+	}
+	$html .= '<p>You are only asked about a night when someone wants a training on a tool you train on. Nights you can\'t come: say so here and nobody is offered you that night.</p><ul class="slots">';
+	foreach ($nights as $s) {
+		$names = array();
+		foreach ($bk->bookingsWhere("fk_trainer = ".$nightsOf." AND session_start = '".$db->idate($s)."' AND status IN ('paid', 'confirmed') AND source = 'request' AND fk_class IS NULL") as $o) {
+			$names[(string) $o->tool][] = OnboardingBooking::shortName($o->firstname, $o->lastname);
+		}
+		$mine = array();
+		foreach ($names as $tool => $who) {
+			$mine[] = 'You are training the '.$tool.': '.implode(', ', $who).'.';
+		}
+		$away = isset($bk->schedule()->awayOn($s)[$nightsOf]);
+		$html .= '<li><strong>'.dol_escape_htmltag(OnboardingBooking::fmt($s)).'</strong><br>'.dol_escape_htmltag($mine ? implode(' ', $mine) : ($away ? 'You said you can\'t come.' : 'Nothing yet.'));
+		$html .= onboarding_booking_form($hidden + array('start' => (string) $s), $away ? 'back' : 'away', $away ? 'I can come after all' : ($names ? 'I can\'t make it any more' : 'I can\'t that night'), '', $names ? 'warn' : 'alt').'</li>';
+	}
+	onboarding_booking_page('Your training nights', $html.'</ul>');
+}
+
 // ---------------------------------------------------------------- a trainer starts a training on the spot
 $trainerId = (int) GETPOST('t', 'int');
 if ($trainerId > 0) {
@@ -158,6 +192,7 @@ if ($trainerId > 0) {
 	$html = $done.'<p>Type the email address of the person you are about to train. They get an email asking whether they asked for this training. If they say yes, they sign the waiver (and, for members, the membership agreement) and pay online, at the member price if they are a member. Once they have paid you get an email to record the training.</p>';
 	$html .= '<p class="meta">The request expires in '.((int) OnboardingBooking::SPOT_HOURS).' hours (at '.dol_escape_htmltag($expires).' if sent now) if they have not paid by then. Someone already trained on the tool cannot be sent a request.</p>';
 	$html .= onboarding_booking_form($hidden, 'spot', 'Send the request to the trainee', $fields);
+	$html .= '<p><a href="'.dol_escape_htmltag($bk->nightsLink($trainerId)).'">Your training nights, and nights you can\'t come</a></p>';
 	onboarding_booking_page('Train someone now', $html);
 }
 
@@ -213,18 +248,32 @@ if ($claimId > 0) {
 		$r = $bk->claim($b, $claimBy);
 		onboarding_booking_page($r['ok'] ? 'Done' : 'Not done', $facts.'<p class="'.($r['ok'] ? 'ok' : 'err').'">'.dol_escape_htmltag($r['text']).'</p>', $r['ok'] ? 200 : 409);
 	}
+	$mine = $b->status == 'confirmed' && (int) $b->fk_trainer == $claimBy && $now < $db->jdate($b->session_start);
+	if ($post && $do == 'away' && ($mine || $b->status == 'paid') && $now < $db->jdate($b->session_start)) {
+		onboarding_booking_page('Done', $facts.'<p class="ok">'.dol_escape_htmltag($bk->trainerAway($claimBy, $db->jdate($b->session_start))).'</p>');
+	}
+	$nightsLink = '<p><a href="'.dol_escape_htmltag($bk->nightsLink($claimBy)).'">Your training nights, and nights you can\'t come</a></p>';
+	$claimFields = array('q' => (string) $claimId, 'm' => (string) $claimBy, 'k' => $key);
+	if ($mine) {
+		$names = '';
+		foreach ($bk->sessionOf($b, array('paid', 'confirmed')) as $o) {
+			$names .= '<li>'.dol_escape_htmltag(OnboardingBooking::shortName($o->firstname, $o->lastname)).'</li>';
+		}
+		onboarding_booking_page('You are training them', $facts.'<ul>'.$names.'</ul><p>If something comes up, say so as early as you can. Another trainer is asked if there is one; otherwise they pick a new date or a refund.</p>'.onboarding_booking_form($claimFields, 'away', 'I can\'t make it any more', '', 'warn').$nightsLink);
+	}
 	$open = $b->status == 'paid' && !(int) $b->fk_trainer && $now < $db->jdate($b->session_start);
 	if (!$open) {
 		$by = $b->status == 'confirmed' ? trim($b->trainer_first.' '.$b->trainer_last) : '';
-		onboarding_booking_page('Already settled', $facts.'<p>'.($by !== '' ? dol_escape_htmltag($by).' took it.' : 'This request needs nothing from you now.').'</p>');
+		onboarding_booking_page('Already settled', $facts.'<p>'.($by !== '' ? dol_escape_htmltag($by).' took it.' : 'This request needs nothing from you now.').'</p>'.$nightsLink);
 	}
 	$names = '';
 	foreach ($bk->waitingGroup($b) as $o) {
 		$names .= '<li>'.dol_escape_htmltag(OnboardingBooking::shortName($o->firstname, $o->lastname)).'</li>';
 	}
 	$html = $facts.'<p>Waiting for a trainer:</p><ul>'.$names.'</ul>';
-	$html .= onboarding_booking_form(array('q' => (string) $claimId, 'm' => (string) $claimBy, 'k' => $key), 'claim', 'I\'ll be there');
-	$html .= '<p class="meta">The first trainer to say yes takes it. Nothing to do if you can\'t.</p>';
+	$html .= onboarding_booking_form($claimFields, 'claim', 'I\'ll be there');
+	$html .= onboarding_booking_form($claimFields, 'away', 'I can\'t that night', '', 'alt');
+	$html .= '<p class="meta">The first trainer to say yes takes it. If no trainer does by '.dol_escape_htmltag(OnboardingBooking::fmt($bk->requestDeadline($b))).', they pick a new date or a refund.</p>'.$nightsLink;
 	onboarding_booking_page('Can you train them?', $html);
 }
 
@@ -280,39 +329,68 @@ if ($b->source == 'spot' && in_array($b->status, array('requested', 'held', 'exp
 
 if ($who == 'trainer') {
 	$before = $now < $start;
+	$said = '';
 	if ($post) {
 		if ($do == 'confirm' && $before && in_array($b->status, array('paid', 'confirmed'), true)) {
 			$bk->confirm($b);
 			$message(array('ok' => true), 'Thank you. The session is confirmed; you will get a reminder on the day.');
 		}
 		if ($do == 'cant' && $before && in_array($b->status, array('paid', 'confirmed'), true) && $b->source == 'request') {
-			$r = $bk->requestTrainerLeaves($b);
-			$message(array('ok' => true), $r['released'] ? 'Thank you for saying so. The other trainers have been asked to take it, and the trainees were told.' : 'Thank you for saying so. It is less than a day away, so it is cancelled: '.$r['n'].' trainee'.($r['n'] == 1 ? ' was' : 's were').' emailed to pick a new date or ask for a refund.');
+			$message(array('ok' => true), 'Thank you for saying so. '.$bk->trainerAway((int) $b->fk_trainer, $start));
 		}
 		if ($do == 'cant' && $before && in_array($b->status, array('paid', 'confirmed'), true)) {
 			$n = $bk->trainerCant($b, 'trainer');
 			$message(array('ok' => true), 'Thank you for saying so. '.$n.' trainee'.($n == 1 ? ' was' : 's were').' emailed to reschedule, ask for a refund, or tell us something else; you were copied, and you can reply to talk to them.');
 		}
-		if (in_array($do, array('trained', 'notyet', 'noshow', 'other'), true)) {
-			$message($bk->answer($b, $do, GETPOST('comment', 'restricthtml')), '');
+		if ($do == 'all' && !$before) {
+			$r = $bk->answerAll($b);
+			$message(array('ok' => $r['ok'], 'error' => $r['text']), $r['text']);
 		}
+		if (in_array($do, array('trained', 'notyet', 'noshow', 'other'), true)) {
+			// The page lists everyone on the session: "for" is the one this button is about.
+			$one = $b;
+			$for = (int) GETPOST('for', 'int');
+			foreach ($for && $for != $id && $b->source != 'spot' ? $bk->sessionOf($b, array('paid', 'confirmed')) : array() as $o) {
+				$one = (int) $o->rowid == $for ? $o : $one;
+			}
+			if ($for && (int) $one->rowid != $for) {
+				$message(array('ok' => false, 'error' => 'That person was already settled. Nothing changed.'), '');
+			}
+			$r = $bk->answer($one, $do, GETPOST('comment', 'restricthtml'));
+			if (empty($r['ok']) || $b->source == 'spot' || !$bk->sessionOf($b, array('paid', 'confirmed'))) {
+				$message($r, '');
+			}
+			$said = '<p class="ok">'.dol_escape_htmltag(OnboardingBooking::shortName($one->firstname, $one->lastname).': '.$r['result']).'</p>';
+			$b = $bk->booking($id);
+			$post = false;
+		}
+	}
+	if ($post) {
 		$message(array('ok' => false, 'error' => 'This booking has moved on since the email was sent ('.$label.'). Nothing changed.'), '');
 	}
 	if ($before && in_array($b->status, array('paid', 'confirmed'), true)) {
 		$html = $facts.'<h2>Will you be there?</h2>';
 		$html .= onboarding_booking_form($hidden, 'confirm', $b->status == 'confirmed' ? 'Yes, still coming' : 'I\'ll be there');
 		$html .= onboarding_booking_form($hidden, 'cant', 'I can\'t make it', '', 'warn');
-		$html .= '<p class="meta">"I can\'t make it" cancels this session: everyone on it is asked to pick a new date at no cost, or to ask for a refund.</p>';
+		$html .= '<p class="meta">'.($b->source == 'request' ? '"I can\'t make it" covers every training you have that night. It asks the tool\'s other trainers, if there is one free and it is more than a day away. Otherwise everyone on it picks a new date at no cost, or a refund.' : '"I can\'t make it" cancels this session: everyone on it is asked to pick a new date at no cost, or to ask for a refund.').'</p>';
 		onboarding_booking_page('Training booked', $html);
 	}
-	if (!$before && in_array($b->status, array('confirmed', 'paid'), true)) {
-		$n = OnboardingBooking::shortName($b->firstname, $b->lastname);
-		$html = $facts.'<h2>How did it go?</h2>';
-		$html .= onboarding_booking_form($hidden, 'trained', $n.' showed up, and I performed the training');
-		$html .= onboarding_booking_form($hidden, 'notyet', $n.' came, but is not ready to use it alone yet (another night, free)', '', 'alt');
-		$html .= onboarding_booking_form($hidden, 'noshow', $n.' did not show up, do not mark them as trained', '', 'alt');
-		$html .= '<h2>Other</h2><p>Anything else: your comment goes to the secretary.</p>';
-		$html .= onboarding_booking_form($hidden, 'other', 'Send to the secretary', $comment, 'alt');
+	$open = $before ? array() : ($b->source == 'spot' ? (in_array($b->status, array('confirmed', 'paid'), true) ? array($b) : array()) : $bk->sessionOf($b, array('confirmed', 'paid')));
+	if ($open) {
+		$many = count($open) > 1;
+		$html = ($many || $said !== '' ? '<div class="facts"><strong>'.dol_escape_htmltag($b->tool).'</strong> training<br>'.dol_escape_htmltag(OnboardingBooking::fmt($start)).'</div>' : $facts).$said;
+		if ($many) {
+			$html .= onboarding_booking_form($hidden, 'all', 'All '.count($open).' came, and I trained them');
+		}
+		foreach ($open as $o) {
+			$n = OnboardingBooking::shortName($o->firstname, $o->lastname);
+			$one = $hidden + array('for' => (string) ((int) $o->rowid));
+			$html .= '<h2>'.($many ? dol_escape_htmltag($n) : 'How did it go?').'</h2>';
+			$html .= onboarding_booking_form($one, 'trained', $n.' showed up, and I performed the training');
+			$html .= onboarding_booking_form($one, 'notyet', $n.' came, but is not ready to use it alone yet (another night, free)', '', 'alt');
+			$html .= onboarding_booking_form($one, 'noshow', $n.' did not show up, do not mark them as trained', '', 'alt');
+			$html .= '<details><summary>Something else</summary><p>Your comment goes to the secretary.</p>'.onboarding_booking_form($one, 'other', 'Send to the secretary', $comment, 'alt').'</details>';
+		}
 		onboarding_booking_page('How did the training go?', $html);
 	}
 	onboarding_booking_page('Nothing to do', $facts.'<p>This booking needs nothing from you now.</p>');
@@ -321,7 +399,7 @@ if ($who == 'trainer') {
 // The trainee.
 // A request can be cancelled or moved up to the start; a booking with a trainer picked, up to the setting.
 $cancelBy = $b->source == 'request' ? $start : $start - (int) round(OnboardingBooking::num('TRAINING_CANCEL_HOURS', 2) * 3600);
-$freeRebook = $b->status == 'needs_new_date' && ((int) $b->no_shows > (int) $b->rebooks || $b->answer == 'notyet');
+$freeRebook = OnboardingBooking::freeRebook($b);
 $rebookUntil = $freeRebook && $b->answered_at ? $db->jdate($b->answered_at) + (int) round(OnboardingBooking::num('TRAINING_REBOOK_DAYS', 60) * 86400) : 0;
 $canChange = (in_array($b->status, array('paid', 'confirmed'), true) && $now < $cancelBy) || ($b->status == 'needs_new_date' && (!$rebookUntil || $now <= $rebookUntil));
 $noRefund = $freeRebook;
@@ -386,7 +464,7 @@ usort($slots, function ($x, $y) {
 });
 $list = '';
 foreach (array_slice($slots, 0, 20) as $s) {
-	$list .= '<li>'.onboarding_booking_form($hidden + array('slot' => (string) $s['slot'], 'start' => (string) $s['ts']), 'pick', $s['label'].((int) $s['slot'] ? ' with '.$s['trainer'] : ' (a trainer confirms within a day)'), '', 'alt').'</li>';
+	$list .= '<li>'.onboarding_booking_form($hidden + array('slot' => (string) $s['slot'], 'start' => (string) $s['ts']), 'pick', $s['label'].((int) $s['slot'] ? ' with '.$s['trainer'] : ' (a trainer then confirms)'), '', 'alt').'</li>';
 }
 $html .= '<h2>'.($b->status == 'needs_new_date' ? 'Pick a new date' : 'Move to another date').'</h2>';
 $html .= $list ? '<ul class="slots">'.$list.'</ul>' : '<p>No other times are open right now. Check again in a few days, or tell us below.</p>';

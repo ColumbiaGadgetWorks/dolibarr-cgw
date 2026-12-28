@@ -1,7 +1,7 @@
 // End-to-end test of training requests against the sandbox stack: the Zone Boss
 // and appointed trainers, Thursday training nights, paying from the member tab,
 // on Venmo and on Givebutter, trainers taking a night's requests on Discord
-// (combined, one tool a night), no trainer in time, a trainer dropping out, the
+// (combined, several tools a night), no trainer in time, a trainer dropping out, the
 // trainee moving and cancelling, "not ready yet", shop orientation recorded with
 // the first training, the qualified() check, and that a trainer nobody
 // asked for hears nothing on open night.
@@ -198,7 +198,8 @@ assert.equal(JSON.parse(bk('venmo', `For ${ninaRef.replace('-', ' ')} training -
 assert.match(JSON.parse(bk('venmo', `${ninaRef} training - Payment from Nina New`, '20', '90000000002')), /paid/);
 assert.equal(show(ninaRef).status, 'paid');
 const tomCard = await lastAsk('Training request', TOM_ID);
-assert.match(tomCard.card.description, /2 people want/, 'the card is replaced with both of them');
+assert.match(tomCard.card.description, /1 person want/);
+assert.equal((await asks('Training request', TOM_ID)).length, 1, 'someone joining sends the trainers nothing new');
 
 step('the night is full for this tool');
 await ready(pat, 'Pat', 'Member');
@@ -221,20 +222,33 @@ const beaCard = await lastAsk('Training request', BEA_ID);
 assert.match((await decide(beaCard.token, BEA_ID, 'confirm')).text, /^Already settled/, 'too late for Bea');
 assert.equal(show(moRef).trainer_email, tom, 'still Tom\'s');
 
-step('a request on Givebutter; no trainer takes it within a day, so it is cancelled');
+step('one person can ask for two trainings on one night');
+const saw2 = `e2e-planer-${ts}`;
+assert.equal(JSON.parse(bk('tool', JSON.stringify({ ref: saw2, label: `E2E planer ${ts}`, zone: 'Woodworking', fee: 0, seats: 2, minutes: 60, bookable: 1, active: 1 }))).ok, true);
+assert.equal((await api('book', { email: nina, tool: saw2, slot: 0, start: A.start, pay: 'givebutter' })).paid, true);
+assert.ok((await api('dates', { tool: saw2 })).dates.some((d) => d.start === A.start));
+
+step('a request on Givebutter; no trainer takes it in time, so it is cancelled');
 r = await api('book', { email: pat, tool: saw, slot: 0, start: B.start, pay: 'givebutter' });
 assert.equal(r.ok, true, JSON.stringify(r));
 const patRef = r.ref;
 assert.match((await pay(pat, 10)).delivery.status, new RegExp(`booking ${patRef} paid`));
 assert.equal(show(patRef).status, 'paid');
+const byThen = minutesUntil(B.start) - 72 * 60;
+if (byThen > 26 * 60) {
+  tick('bookings', String(25 * 60));
+  assert.equal(show(patRef).status, 'paid', 'a trainer has until three days before, not one day');
+}
+tick('purchase', 'const', 'ONBOARDING_TRAINING_REQUEST_BY_HOURS', '9000');
 tick('bookings', String(25 * 60));
+tick('purchase', 'const', 'ONBOARDING_TRAINING_REQUEST_BY_HOURS', '');
 assert.equal(show(patRef).status, 'needs_new_date');
 assert.match(await lastText(pat, 'is cancelled'), /No trainer was free to take it in time/);
 
 step('Pat moves to another night: asked again, cancelled nothing');
 const patLink = bk('link', patRef, 'trainee');
 const patWas = show(patRef).session_start;
-assert.match(await page(patLink), /a trainer confirms within a day/);
+assert.match(await page(patLink), /a trainer then confirms/);
 assert.match(await press(patLink, { do: 'pick', slot: '0', start: startTs(D) }), /The trainers have been asked/);
 b = show(patRef);
 assert.equal(b.status, 'paid');
@@ -286,7 +300,10 @@ step('after the night: Mo is trained (and oriented), Nina needs one more session
 const end = minutesUntil(A.start) + 60;
 tick('bookings', String(end + 5));
 const after = await lastAsk(`How did the ${sawName} training go?`, BEA_ID);
-assert.deepEqual(after.card.buttons.map((x) => x.action), ['trained', 'notyet', 'noshow', 'other']);
+assert.deepEqual(after.card.buttons.map((x) => x.action), ['all'], 'one question for both of them');
+assert.match(after.card.description, /Mo M[\s\S]*Nina N/);
+tick('bookings', String(end + 65));
+assert.equal((await asks(`How did the ${sawName} training go?`, BEA_ID)).length, 1, 'nothing an hour later');
 assert.equal(JSON.parse(bk('qualified', mo, saw)).ok, false);
 assert.equal(JSON.parse(bk('answer', moRef, 'trained', String(end + 10))).ok, true);
 assert.equal(show(moRef).status, 'trained');
@@ -306,6 +323,83 @@ assert.ok(!/Cancel and refund me/.test(ninaPage), 'no refund after "not ready ye
 assert.equal((await api('book', { email: mo, tool: saw, slot: 0, start: D.start, pay: 'tab' })).error, 'trained');
 assert.equal(JSON.parse(bk('appoint', saw, nina)).ok, false, 'a trainer must be a current member');
 
+step('one trainer takes two tools on one night; away nights; dropping out with nobody else');
+{
+  // Two tools only Bea trains on, free, so requests are paid at once.
+  const p = saw2;
+  const q = `e2e-router-${ts}`;
+  assert.equal(JSON.parse(bk('tool', JSON.stringify({ ref: q, label: `E2E router ${ts}`, zone: 'Woodworking', fee: 0, seats: 3, minutes: 60, bookable: 1, active: 1 }))).ok, true);
+  assert.deepEqual(JSON.parse(bk('trainers', p)).map((t) => t.email), [bea]);
+  const offered = async (tool, d) => (await api('dates', { tool })).dates.some((x) => x.start === d.start);
+  const N = far[4] || far[3];
+  assert.equal(await offered(q, N), true);
+  let x = await api('book', { email: quinn, tool: p, slot: 0, start: N.start, pay: 'givebutter' });
+  assert.equal(x.paid, true, JSON.stringify(x));
+  assert.equal(await offered(q, N), true, 'her other tool is still offered');
+  const ask = await lastAsk('Training request', BEA_ID);
+  const claim = ask.card.url;
+  const y = await api('book', { email: pat, tool: q, slot: 0, start: N.start, pay: 'givebutter' });
+  assert.equal(y.paid, true, JSON.stringify(y));
+  assert.match((await decide((await lastAsk(`E2E router ${ts}`, BEA_ID)).token, BEA_ID, 'confirm')).text, /You are their trainer: 1 person/);
+  assert.match((await decide(ask.token, BEA_ID, 'confirm')).text, /You are their trainer/);
+  assert.match(await press(bk('link', x.ref, 'trainee'), { do: 'other', comment: 'Running late' }), /secretary has your message/);
+  assert.equal(show(x.ref).status, 'confirmed', 'a note does not take them off the session');
+  assert.ok(await heard(bea, 'A note from Quinn'));
+
+  assert.match(await page(claim), /I can&#039;t make it any more|I can't make it any more/, 'the request link lets her drop out later');
+  assert.equal(show(y.ref).status, 'confirmed', 'both tools are hers');
+  const left = await press(claim, { do: 'away' });
+  assert.equal((left.match(/training is cancelled: 1 trainee was/g) || []).length, 2, 'both trainings of that night');
+  assert.equal(show(y.ref).status, 'needs_new_date');
+  assert.equal(show(x.ref).status, 'needs_new_date', 'nobody else to ask');
+  assert.equal(await heard(quinn, 'Finding another trainer'), false);
+  assert.equal(await offered(p, N), false, 'and the night is not offered while she is away');
+  const nights = ((await page(claim)).match(/href="([^"]*[?&](?:amp;)?n=\d+[^"]*)"/) || [])[1].replace(/&amp;/g, '&');
+  assert.match(await page(nights), /You said you can/);
+  assert.match(await press(nights, { do: 'back', start: startTs(N) }), /asked about .* again/);
+  assert.equal(await offered(p, N), true);
+
+  // Declining as the only trainer tells the trainee at once, and the secretary once.
+  assert.match(await press(bk('link', x.ref, 'trainee'), { do: 'pick', slot: '0', start: startTs(N) }), /Moved/);
+  const again = await lastAsk('Training request', BEA_ID);
+  assert.match((await decide(again.token, BEA_ID, 'no')).text, /No other trainer is free/);
+  assert.equal(show(x.ref).status, 'needs_new_date');
+  // Never chose: one reminder after a week.
+  const reminders = async () => (await subjects(quinn)).filter((s) => s.includes('new date or refund?')).length;
+  tick('bookings', String(7 * 24 * 60 + 10));
+  tick('bookings', String(8 * 24 * 60));
+  assert.equal(await reminders(), 1);
+
+  // One page for a whole session: one person by name, then everyone left at once.
+  const G = B;
+  const people = [`g1-${ts}@example.test`, `g2-${ts}@example.test`, `g3-${ts}@example.test`];
+  const refs = [];
+  for (const [i, e] of people.entries()) {
+    await ready(e, `Gus${i}`, 'Group');
+    const g = await api('book', { email: e, tool: q, slot: 0, start: G.start, pay: 'givebutter' });
+    assert.equal(g.paid, true, JSON.stringify(g));
+    refs.push(g.ref);
+  }
+  assert.match((await decide((await lastAsk('Training request', BEA_ID)).token, BEA_ID, 'confirm')).text, /3 people were told/);
+  const ids = refs.map((ref) => show(ref).rowid);
+  sql(`UPDATE llx_onboarding_booking SET session_start = DATE_SUB(session_start, INTERVAL ${Math.ceil(minutesUntil(G.start) / 60) + 2} HOUR) WHERE rowid IN (${ids.join(',')})`);
+  tick('bookings', '0');
+  const how = await lastAsk(`How did the E2E router ${ts} training go?`, BEA_ID);
+  const link = bk('link', refs[0], 'trainer');
+  let html = await page(link);
+  assert.match(html, /All 3 came, and I trained them/);
+  html = await press(link, { do: 'noshow', for: ids[1] });
+  assert.match(html, /Marked as not shown/);
+  assert.match(html, /All 2 came/, 'the others are still there to answer for');
+  assert.deepEqual(refs.map((ref) => show(ref).status), ['confirmed', 'needs_new_date', 'confirmed']);
+  assert.match(await press(link, { do: 'trained', for: ids[1] }), /already settled/);
+  assert.match(await press(link, { do: 'trained', for: '1' }), /already settled/, 'a booking of another session is not reachable');
+  assert.match((await decide(how.token, BEA_ID, 'all')).text, /Recorded as trained: 2 people/);
+  assert.deepEqual(refs.map((ref) => show(ref).status), ['trained', 'needs_new_date', 'trained']);
+  bk('close', shopDay(N));
+  for (const ref of [p, q]) bk('tool', JSON.stringify({ ref, label: ref, zone: 'Woodworking', fee: 0, seats: 2, minutes: 60, bookable: 0, active: 0 }));
+}
+
 step('test mode: only the testers can book or hear anything');
 {
   const counts = async () => Promise.all([bea, tom, pat].map(async (e) => (await mails(e)).length));
@@ -324,7 +418,7 @@ step('test mode: only the testers can book or hear anything');
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.match(JSON.parse(bk('venmo', `${r.ref} training`, '20', `9${ts}`)), /paid/);
   assert.ok(await heard(alias, 'Training request received'), 'the tester, with a +tag, hears');
-  bk('run');
+  tick('bookings', '0');
   assert.deepEqual(await counts(), before, 'no trainer or other trainee was emailed');
   assert.equal((await asks('Training request', BEA_ID)).length + (await asks('Training request', TOM_ID)).length, asksBefore, 'nor asked on Discord');
   tick('purchase', 'const', 'ONBOARDING_TRAINING_TESTERS', `${tester}, ${bea}`);

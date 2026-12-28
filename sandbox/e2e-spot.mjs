@@ -147,7 +147,7 @@ assert.match(await press(danNo, { do: 'spot_yes' }), /no longer open|Nothing to 
 step('at most three requests waiting at once');
 const p1 = `pat-${ts}@example.test`;
 const mia = `mia-${ts}@example.test`;
-tick('purchase', 'member', mia, `CGW-M${ts % 1000}`, 'Mia', 'Member');
+const miaId = Number(tick('purchase', 'member', mia, `CGW-M${ts % 1000}`, 'Mia', 'Member'));
 await ask(p1);
 await ask(mia);
 assert.match(await ask(`quinn-${ts}@example.test`), /already have 3 requests waiting/);
@@ -181,7 +181,7 @@ for (let i = 0; i < 10 && !paid; i++) {
   if (!paid) await new Promise((r) => setTimeout(r, 2500));
 }
 assert.ok(paid, 'the payment matched');
-assert.ok(await heard(nell, 'Paid:'));
+assert.equal(await heard(nell, 'Paid:'), false, 'the page said so already; no email');
 const tinaPaid = await lastText(tina, `Paid: ${toolName} training for Nell`);
 assert.match(await press(linkAfter(tinaPaid, 'was trained:'), { do: 'trained' }), /Recorded as trained/);
 assert.equal(status(nellRef), 'trained');
@@ -197,8 +197,15 @@ assert.equal(info.kind, 'member');
 assert.deepEqual([...info.needs].sort(), ['agreement', 'waiver']);
 assert.equal(info.amount, 10);
 await signAll(info.sign, info.needs);
-await pay(mia, 10, 0.6);
-for (let i = 0; i < 10 && !(await api('bookingstatus', { ref: decodeURIComponent(miaRef), key: miaKey })).paid; i++) await new Promise((r) => setTimeout(r, 2500));
+// She pays from her member tab: refused while it is short, charged once.
+const spotTab = () => api('spottab', { ref: decodeURIComponent(miaRef), key: miaKey });
+assert.equal((await spotTab()).error, 'tab_short');
+tick('tab', 'adjust', String(miaId), '25', 'Top-up for the test');
+assert.equal((await api('spotinfo', { ref: decodeURIComponent(miaRef), key: miaKey })).tab, 25);
+assert.equal((await spotTab()).status, 'paid');
+assert.equal((await spotTab()).status, 'paid');
+assert.equal(Number(tick('tab', 'balance', String(miaId))), 15);
+assert.equal((await api('spottab', { ref: decodeURIComponent(miaRef), key: 'f'.repeat(48) })).ok, false);
 const tinaMia = await lastText(tina, `Paid: ${toolName} training for Mia`);
 assert.match(await press(linkAfter(tinaMia, 'did not happen'), { do: 'noshow' }), /Not marked as trained/);
 assert.equal(status(decodeURIComponent(miaRef)), 'needs_new_date');

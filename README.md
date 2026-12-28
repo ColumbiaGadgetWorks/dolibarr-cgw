@@ -215,21 +215,30 @@ Trainings happen on open night, Thursdays at 18:00 (settings **Training night** 
    **Givebutter**. Members pay half. The tool's **Youngest trainee** applies. They are told
    the request is being reviewed for availability.
 3. **Trainers are asked.** Every trainer of the tool gets a card in **#training** (setting
-   **Training channel ID**) in their own thread, with **I'll be there** and **I can't**, or
-   an email with a link when Discord cannot reach them. The card lists everyone waiting for
-   that tool that night (up to the tool's seats) and flags anyone with no shop orientation.
+   **Training channel ID**) in their own thread, with **I'll be there** and **I can't that
+   night**, or an email with a link when Discord cannot reach them. It flags anyone with no
+   shop orientation. They are asked once per tool and night: people who join later are on the
+   link's page and are taken along. **I can't that night** means they are not asked about that
+   night again; their page of training nights (linked from the email) sets nights ahead too.
+   A night is only offered for a tool while at least one of its trainers has not said that.
 4. **Taken.** The first trainer to press **I'll be there** trains all of them; the other
-   cards close and everyone is told. A trainer runs one tool a night; anyone asking later
-   for that tool and night joins that trainer straight away.
-5. **Not taken.** If no trainer takes it within a day (**A trainer must take a request
-   within**), or by noon on the day for a late request (**Late requests: taken by**), it is
-   cancelled and the trainee picks a new night or a refund.
-6. **Trainer drops out.** More than a day ahead (**A trainer who drops out more than**), the
-   people go back to waiting and the other trainers are asked; closer than that, it is
-   cancelled with a new night or a refund. A closed open night cancels the same way.
+   cards close and everyone is told. A trainer can take several tools on one night; anyone
+   asking later for a tool and night already taken joins that trainer straight away.
+5. **Not taken.** A trainer has until three days before the night (**A trainer must take a
+   request by**), always at least a day, and noon on the day at the latest (**Late requests:
+   taken by**), with one reminder a day before that. Then, or as soon as no trainer is left
+   who could, it is cancelled, the trainee picks a new night or a refund, and the secretary is
+   told. Someone who has not chosen after a week is asked once more; after two the secretary
+   hears of it.
+6. **Trainer drops out**, from the link in the request at any time. More than a day ahead (**A
+   trainer who drops out more than**), and if another trainer is free, the people go back to
+   waiting and the others are asked; otherwise it is cancelled with a new night or a refund.
+   A closed open night cancels the same way, and tells the trainer.
 7. **Trainee changes their mind.** Any time before the night: another night, or a refund
-   (straight back on the tab for a tab payment; the treasurer otherwise).
-8. **After the night**, the trainer answers **trained**, **came, not ready yet** (another
+   (straight back on the tab for a tab payment; the treasurer otherwise). A note sent with
+   **Something else** goes to the secretary and the trainer, and the booking stays as it is.
+8. **After the night**, the trainer gets one message for the session, and one reminder a day
+   later, and answers for everyone at once or one by one: **trained**, **came, not ready yet** (another
    night, free), **did not show up** (one free new night, no refund) or **other**.
    Someone with no shop orientation gets it from their trainer first, and it is recorded
    with their first tool training (tool **Shop orientation**, free, never requested on its
@@ -252,8 +261,9 @@ can book; holding one gives the member the tag **Trainer: <tool>**. Enabling the
 creates 3D printers as a sample ($10, $5 for members, Digital Fab); add its trainer there.
 
 **Closed days** on the same page: nobody can book them. The website adds the days its
-calendar shows "Open Hack Night cancelled". Closing a day with bookings asks those people
-to pick a new date.
+calendar shows as closed: Open Hack Night cancelled, or the shop closed, in an event's title,
+or a training night with no Open Hack Night on it at all. Closing a day with bookings asks
+those people to pick a new date.
 
 Every change is numbered and sent to the website (setting **Website**), which keeps its own
 copy so its pages work while Dolibarr is down, and fetches it every 15 minutes in case a
@@ -287,8 +297,8 @@ alerts address.
    I can't make it**, a reminder a day later, and if they have not confirmed 24 hours
    before, the session is cancelled. Whenever the trainer or the shop cancels, the trainee
    chooses **Reschedule** (free), **Refund** or **Other** (a comment to the secretary).
-7. Day of: reminders to both. At the end of the session the trainer is asked, again an
-   hour and a day later: **showed up, and I performed the training** / **did not show up,
+7. Day of: reminders to both. At the end of the session the trainer is asked, and again a
+   day later: **showed up, and I performed the training** / **did not show up,
    do not mark them as trained** / **Other** (a comment to the secretary). Two days on with
    no answer, the trainee is asked and can say **My trainer didn't show up**.
 8. Trained: the training is recorded, the trainee is tagged **Trained: <tool>** and
@@ -331,7 +341,7 @@ A trainer with someone in front of them, ready to train now:
 3. The trainee gets **Did you ask for this training?** with **Yes** and **No**. No cancels it,
    and the secretary and the trainer are told. Yes takes them to the booking page: a name if
    they are new (they become a non-member), the waiver (and the membership agreement for a
-   member), then Givebutter at the member or non-member price.
+   member), then the member tab or Givebutter, at the member or non-member price.
 4. A request not paid within 4 hours of being sent expires, and the trainer is told. The
    form, the email and the payment page all say when.
 5. Once paid, the trainee hears so and the trainer gets **was trained** / **did not happen**
@@ -1372,6 +1382,15 @@ token for votes) with the day it was put in and a **Rotate by** date. Saving a n
 (rotate by a year later); the date can be changed there, and an empty date means no reminder.
 From 14 days before the date the daily job emails the security owner, once a week, until a new
 key is saved. Keys put in before 0.39 show "not noted" until replaced or given a date.
+
+### Updating to 0.46
+
+Repairs the training requests; the steps stay the same (see **Requests**). Update the module (it
+adds a table), then check two settings under Training bookings: **Ask the trainer again after**
+should be empty or 24 (a saved "1,24" keeps the extra message an hour after), and **A trainer must
+take a request by**, new, is 72 hours before the night when empty. Saved wording of your own for
+the training emails is kept, so it does not get the new links and dates. Update the website too:
+paying an on-the-spot training from the tab needs it.
 
 ### Updating to 0.45
 
