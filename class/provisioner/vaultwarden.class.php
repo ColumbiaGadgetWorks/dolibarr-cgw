@@ -5,23 +5,31 @@
 
 dol_include_once('/onboarding/class/provisioner/provisioner.class.php');
 dol_include_once('/onboarding/class/provisioner/http.class.php');
+dol_include_once('/onboarding/class/provisioner/vaulthelper.class.php');
 
 /**
- * Membership of the Vaultwarden organization, through its public import API and the
- * organization's API key.
+ * Membership of a Vaultwarden organization.
+ *
+ * With the vault helper set up (vaulthelper.class.php, setup page), everything happens in
+ * the members-only organization the helper is in: approval invites the member with the
+ * right collections, and confirmWaiting() confirms them once they have accepted.
+ *
+ * Without it: the public import API and the organization's API key.
  *
  * Target: {"type":"vaultwarden","org":"cgw"} (the name is only a label: the key is for
  * one organization). grant() invites the member by email, or restores them; pause and
  * remove both revoke them (Vaultwarden never revokes an Owner this way). That key can
  * invite and revoke, but reads no passwords and lists nobody, so check() cannot tell.
  *
- * Seeing shared collections still takes an organization admin pressing Confirm in the
- * vault: that step hands over the encryption key, which only a person's vault holds.
+ * Then seeing shared passwords still takes an organization admin choosing collections and
+ * pressing Confirm in the vault: that hands over the encryption key.
  */
 class OnboardingProvisionerVaultwarden implements OnboardingProvisioner
 {
 	/** @var DoliDB */
 	public $db;
+	/** @var OnboardingVaultHelper|null null when it is not set up */
+	private $helper;
 
 	/**
 	 * @param DoliDB $db Database handler
@@ -29,6 +37,7 @@ class OnboardingProvisionerVaultwarden implements OnboardingProvisioner
 	public function __construct($db)
 	{
 		$this->db = $db;
+		$this->helper = OnboardingVaultHelper::exists() ? new OnboardingVaultHelper($db, self::base()) : null;
 	}
 
 	/**
@@ -52,7 +61,28 @@ class OnboardingProvisionerVaultwarden implements OnboardingProvisioner
 	 */
 	public function configured()
 	{
-		return OnboardingProvisionerHttp::safe(self::base()) && strpos(getDolGlobalString('ONBOARDING_VAULTWARDEN_CLIENT_ID'), 'organization.') === 0 && getDolGlobalString('ONBOARDING_VAULTWARDEN_KEY') !== '';
+		return OnboardingProvisionerHttp::safe(self::base()) && ($this->helper || (strpos(getDolGlobalString('ONBOARDING_VAULTWARDEN_CLIENT_ID'), 'organization.') === 0 && getDolGlobalString('ONBOARDING_VAULTWARDEN_KEY') !== ''));
+	}
+
+	/**
+	 * @param object $member Member
+	 * @return string Their membership id from an earlier grant, or ''
+	 */
+	private static function membership($member)
+	{
+		$id = isset($member->external_id) ? (string) $member->external_id : '';
+		return strpos($id, '@') === false ? $id : '';
+	}
+
+	/**
+	 * Confirm the people given the vault who have accepted their invitation since.
+	 *
+	 * @param array<int,array{id:string,email:string}> $given Whom Dolibarr gave it to
+	 * @return array{confirmed:string[],errors:string[],down:bool}
+	 */
+	public function confirmWaiting($given)
+	{
+		return $this->helper && $given ? $this->helper->confirm($given) : array('confirmed' => array(), 'errors' => array(), 'down' => false);
 	}
 
 	/**
@@ -108,6 +138,9 @@ class OnboardingProvisionerVaultwarden implements OnboardingProvisioner
 		if ($email === '' || strpos($email, '@') === false) {
 			return OnboardingProvisionResult::failed('The member card has no email, so they cannot be invited to the vault.');
 		}
+		if ($this->helper) {
+			return $this->helper->give(self::membership($member), $email);
+		}
 		$fail = $this->import($member, $email, false);
 		return $fail ? $fail : OnboardingProvisionResult::done('present', $email, 'invited '.$email.' to the vault');
 	}
@@ -120,6 +153,9 @@ class OnboardingProvisionerVaultwarden implements OnboardingProvisioner
 	 */
 	public function revoke($member, $target, $mode)
 	{
+		if ($this->helper) {
+			return $this->helper->take(self::membership($member), strtolower(trim((string) $member->email)));
+		}
 		$email = isset($member->external_id) && strpos((string) $member->external_id, '@') !== false ? (string) $member->external_id : strtolower(trim((string) $member->email));
 		$fail = $this->import($member, $email, true);
 		return $fail ? $fail : OnboardingProvisionResult::done('absent', $email, 'revoked '.$email.' in the vault (an Owner is never revoked this way)');
@@ -132,7 +168,15 @@ class OnboardingProvisionerVaultwarden implements OnboardingProvisioner
 	 */
 	public function check($member, $target)
 	{
-		return 'unknown';
+		if (!$this->helper) {
+			return 'unknown';
+		}
+		list($people, $r) = $this->helper->people();
+		if ($r['error'] !== '') {
+			return 'unknown';
+		}
+		$p = OnboardingVaultHelper::find($people, self::membership($member), strtolower(trim((string) $member->email)));
+		return $p && (int) $p['status'] !== OnboardingVaultHelper::REVOKED ? 'present' : 'absent';
 	}
 
 	/**
@@ -153,6 +197,10 @@ class OnboardingProvisionerVaultwarden implements OnboardingProvisioner
 	{
 		if (!$this->configured()) {
 			return array('ok' => false, 'lines' => array('Set the vault address (https://...), the client id (organization....) and the key first.'));
+		}
+		if ($this->helper) {
+			$s = $this->helper->status();
+			return array('ok' => $s['ok'], 'lines' => array($s['ok'] ? 'The vault helper works in '.$s['name'].'.' : $s['error']));
 		}
 		list(, $fail) = $this->token();
 		return array('ok' => !$fail, 'lines' => array($fail ? $fail->message : 'Vaultwarden accepted the organization key.'));

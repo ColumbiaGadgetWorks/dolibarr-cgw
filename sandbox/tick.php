@@ -1167,7 +1167,7 @@ if ($job == 'daily') {
 			$out = $ar->catalogue((int) $argv[3]);
 		}
 		echo json_encode($out)."\n";
-	} elseif (in_array($what, array('nightly', 'plan', 'import', 'retry', 'settle', 'report', 'datefin'), true)) {
+	} elseif (in_array($what, array('nightly', 'plan', 'import', 'retry', 'settle', 'confirmvault', 'report', 'datefin'), true)) {
 		// Phases 5 and 6: nightly [DAYS] [force] | plan [DAYS] | import [go] | retry | settle | report | datefin MEMBER DAYS
 		// DAYS moves the clock forward, as the daily job would see it then.
 		dol_include_once('/onboarding/class/accessreconcile.class.php');
@@ -1190,12 +1190,26 @@ if ($job == 'daily') {
 			$out = $rec->retry();
 		} elseif ($what == 'settle') {
 			$out = $rec->settle();
+		} elseif ($what == 'confirmvault') {
+			$out = $rec->confirmVault();
 		} else {
 			$out = OnboardingAccessReconcile::report();
 		}
 		echo json_encode($out)."\n";
 	} elseif ($what == 'litellmtest' || $what == 'vaultwardentest') {
 		echo json_encode($ac->provisioner(substr($what, 0, -4))->test())."\n";
+	} elseif (in_array($what, array('helperjoin', 'helperforget', 'helperstatus', 'helpersealed'), true)) {
+		// The password vault helper, as the setup page uses it: helperjoin LINK | helperforget | helperstatus
+		// helpersealed: whether its keys are encrypted in the database
+		dol_include_once('/onboarding/class/provisioner/vaultwarden.class.php');
+		if ($what == 'helpersealed') {
+			$res = $db->query("SELECT value FROM ".$db->prefix()."const WHERE name = '".$db->escape(OnboardingVaultHelper::SECRET)."'");
+			$o = $res ? $db->fetch_object($res) : null;
+			echo json_encode($o && strpos($o->value, 'dolcrypt:') === 0)."\n";
+			exit(0);
+		}
+		$helper = new OnboardingVaultHelper($db, OnboardingProvisionerVaultwarden::base());
+		echo json_encode($what == 'helperjoin' ? $helper->join($argv[3]) : ($what == 'helperstatus' ? $helper->status() : $helper->forget()))."\n";
 	} elseif ($what == 'authentiktest') {
 		dol_include_once('/onboarding/class/provisioner/authentik.class.php');
 		echo json_encode((new OnboardingProvisionerAuthentik($db))->test())."

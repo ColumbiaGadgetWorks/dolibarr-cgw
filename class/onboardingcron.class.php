@@ -182,7 +182,7 @@ class OnboardingCron
 		if (OnboardingAccess::enabled()) {
 			try {
 				$access = new OnboardingAccessReconcile($this->db, $booking->svc);
-				$this->output .= '; '.$access->settle().'; '.$access->retry();
+				$this->output .= '; '.$access->settle().'; '.$access->retry().'; '.$access->confirmVault();
 			} catch (Throwable $e) {
 				dol_syslog('Onboarding: access retries failed: '.$e->getMessage(), LOG_WARNING);
 			}

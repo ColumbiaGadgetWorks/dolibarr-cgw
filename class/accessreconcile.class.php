@@ -516,6 +516,44 @@ class OnboardingAccessReconcile
 	}
 
 	/**
+	 * Every 15 minutes: people given the password vault who have accepted its invitation
+	 * are confirmed there, which is what lets them see the shared passwords.
+	 *
+	 * @return string Summary
+	 */
+	public function confirmVault()
+	{
+		$prov = OnboardingAccess::enabled() ? $this->ac->provisioner('vaultwarden') : null;
+		if (!$prov || !$prov->configured()) {
+			return 'vault: off';
+		}
+		$given = array();
+		$of = array();
+		foreach ($this->ac->grants() as $g) {
+			if (strpos((string) $g->target, 'vaultwarden:') !== 0 || !in_array($g->status, array('active', 'warned'), true)) {
+				continue;
+			}
+			$m = $this->ac->member((int) $g->fk_adherent);
+			if ($m) {
+				$id = strpos((string) $g->external_id, '@') === false ? (string) $g->external_id : '';
+				$given[] = array('id' => $id, 'email' => $m->email);
+				$of[strtolower($m->email)] = $g;
+			}
+		}
+		$r = $prov->confirmWaiting($given);
+		foreach ($r['confirmed'] as $email) {
+			$g = isset($of[strtolower($email)]) ? $of[strtolower($email)] : null;
+			$this->ac->log('grant', $g ? array('fk_grant' => (int) $g->rowid, 'fk_adherent' => (int) $g->fk_adherent, 'fk_service' => (int) $g->fk_service) : array(), 'cron', 'vaultwarden: confirmed '.$email.', who can now see the shared passwords');
+		}
+		if ($r['errors']) {
+			$this->svc->alert('access-vault', 'People waiting to be let into the password vault', "They accepted the vault's invitation, but confirming them did not work:\n\n- ".implode("\n- ", $r['errors'])."\n\nSee Password vault helper on the Onboarding setup page. It is tried again every 15 minutes.");
+		} elseif (!$r['down']) {
+			$this->svc->alertClear('access-vault', 'Nobody is stuck waiting for the password vault any more.');
+		}
+		return 'vault: '.count($r['confirmed']).' confirmed'.($r['down'] ? ', not reachable' : '').($r['errors'] ? ', '.count($r['errors']).' failed' : '');
+	}
+
+	/**
 	 * Every 15 minutes: try again the grants that failed, MAX_ATTEMPTS times, then alert.
 	 * Not a dry-run matter: these were asked for and approved.
 	 *

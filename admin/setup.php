@@ -227,7 +227,7 @@ $sections = array(
 		'ONBOARDING_LITELLM_KEY' => array('AI gateway key', 'secret', 'A LiteLLM key of the user svc-dolibarr, a plain member of the team below who may only make, list and delete that team\'s keys. Never the master key.'),
 		'ONBOARDING_LITELLM_TEAM' => array('AI gateway team id', 'text', 'The LiteLLM team the members\' keys belong to. Its models and budget apply to them.'),
 		'ONBOARDING_VAULTWARDEN_URL' => array('Password vault (Vaultwarden) address', 'text', 'For example https://vault.comogadget.casa (https only). Used for access services with a vaultwarden target: approval invites the member.'),
-		'ONBOARDING_VAULTWARDEN_CLIENT_ID' => array('Vaultwarden organization client id', 'text', 'Vaultwarden, the organization, Settings, Organization info, API key: client_id. It starts with organization.'),
+		'ONBOARDING_VAULTWARDEN_CLIENT_ID' => array('Vaultwarden organization client id', 'text', 'Not used once the Password vault helper above works. Vaultwarden, the organization, Settings, Organization info, API key: client_id. It starts with organization.'),
 		'ONBOARDING_VAULTWARDEN_KEY' => array('Vaultwarden organization key', 'secret', 'client_secret from the same place. It can invite and revoke members of the organization; it cannot read passwords.'),
 	),
 	'Free classes' => array(
@@ -378,6 +378,22 @@ if ($action == 'litellmtest' || $action == 'vaultwardentest') {
 	$t = ($action == 'litellmtest' ? new OnboardingProvisionerLitellm($db) : new OnboardingProvisionerVaultwarden($db))->test();
 	setEventMessages(implode(' ', $t['lines']), null, $t['ok'] ? 'mesgs' : 'errors');
 	header('Location: '.$_SERVER['PHP_SELF'].'#keys');
+	exit;
+}
+if ($action == 'vaulthelper' || $action == 'vaultcollections' || $action == 'vaultforget') {
+	$helper = new OnboardingVaultHelper($db, OnboardingProvisionerVaultwarden::base());
+	if ($action == 'vaulthelper') {
+		$error = OnboardingProvisionerHttp::safe(OnboardingProvisionerVaultwarden::base()) ? $helper->join((string) GETPOST('invitation', 'none')) : 'Save the password vault address first.';
+		setEventMessages($error !== '' ? $error : 'The helper has joined. Now press Confirm for '.OnboardingVaultHelper::email().' in the vault (the members organization, Members).', null, $error !== '' ? 'errors' : 'mesgs');
+	} elseif ($action == 'vaultcollections') {
+		$ids = preg_grep('/^[0-9a-f-]{36}$/i', GETPOST('collections', 'array'));
+		dolibarr_set_const($db, OnboardingVaultHelper::COLLECTIONS, implode(',', $ids), 'chaine', 0, 'Password vault collections members get', $conf->entity);
+		setEventMessages('Saved. People given the vault from now on get these.', null);
+	} else {
+		$helper->forget();
+		setEventMessages('Dolibarr has forgotten the helper. Remove its account from the organization in the vault too.', null);
+	}
+	header('Location: '.$_SERVER['PHP_SELF'].'#vaulthelper');
 	exit;
 }
 if ($action == 'authentiktest') {
@@ -656,6 +672,35 @@ foreach (OnboardingService::DOCS as $doc => $title) {
 	}
 }
 print '</table>';
+
+// The vault helper: lets people into the members-only password vault by itself.
+if (OnboardingAccess::enabled() && OnboardingProvisionerVaultwarden::base() !== '') {
+	$vaultForm = function ($do, $inside) {
+		return '<form method="POST" action="'.$_SERVER['PHP_SELF'].'"><input type="hidden" name="token" value="'.newToken().'"><input type="hidden" name="action" value="'.$do.'">'.$inside.'</form>';
+	};
+	print '<br><table class="noborder centpercent" id="vaulthelper"><tr class="liste_titre"><td>Password vault helper</td></tr><tr class="oddeven"><td>';
+	if (!OnboardingVaultHelper::exists()) {
+		print 'With a helper account, approving someone for the password vault is all you do: it invites them, gives them the shared passwords and confirms them. It can open every password in the organization it is in, so make a separate one for members only and keep board and administrator logins out of it.<ol>';
+		print '<li>In the vault, make a new organization for members, with a collection for what they may see (the wifi, say).</li>';
+		print '<li>Invite the helper to it as <b>Admin</b>, at an address you can read that has no vault account yet (you+vaulthelper@... works with Google).</li>';
+		print '<li>Do not open the invitation it gets. Copy the address of its button and paste it here:</li></ol>';
+		print $vaultForm('vaulthelper', '<input type="text" name="invitation" class="minwidth500" autocomplete="off" placeholder="'.dol_escape_htmltag(OnboardingProvisionerVaultwarden::base()).'/#/accept-organization/?..."> <button type="submit" class="button smallpaddingimp">Make the helper</button>');
+	} else {
+		$vaultState = (new OnboardingVaultHelper($db, OnboardingProvisionerVaultwarden::base()))->status();
+		print $vaultState['ok'] ? '<span class="badge badge-status4">working</span> ' : '<span class="badge badge-status1">not ready</span> ';
+		print dol_escape_htmltag(OnboardingVaultHelper::email().($vaultState['name'] !== '' ? ' in '.$vaultState['name'] : '')).'. ';
+		print $vaultState['error'] !== '' ? '<span class="warning">'.dol_escape_htmltag($vaultState['error']).'</span>' : 'It can open every password in this organization, and none in any other.';
+		if ($vaultState['collections']) {
+			$boxes = '<br>Members get these collections (they can use the passwords, not change them):<br>';
+			foreach ($vaultState['collections'] as $id => $name) {
+				$boxes .= '<label><input type="checkbox" name="collections[]" value="'.dol_escape_htmltag($id).'"'.(in_array((string) $id, $vaultState['chosen'], true) ? ' checked' : '').'> '.dol_escape_htmltag($name).'</label><br>';
+			}
+			print $vaultForm('vaultcollections', $boxes.'<button type="submit" class="button smallpaddingimp">Save collections</button>');
+		}
+		print '<br>'.$vaultForm('vaultforget', '<button type="submit" class="button button-cancel smallpaddingimp" onclick="return confirm(\'Stop using the helper? People already in the vault stay in it.\');">Stop using the helper</button>');
+	}
+	print '</td></tr></table>';
+}
 
 print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'">';
 print '<input type="hidden" name="token" value="'.newToken().'">';

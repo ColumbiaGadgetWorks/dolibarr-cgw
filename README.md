@@ -1351,8 +1351,28 @@ its import API and the organization's API key (the organization, Settings, Organ
 API key: `client_id` and `client_secret` go on the setup page). Pause and Remove revoke them; an
 Owner is never revoked. List the authentik target first: someone with no account yet is invited
 only once they have signed up, since the vault opens with that account. The member then signs in with single sign-on and has their own vault.
-To see the organization's **shared** passwords they must still be confirmed by an organization
-admin in the vault: that hands over the encryption key, which no server holds.
+To see the organization's **shared** passwords an organization admin must then choose their
+collections and press Confirm in the vault, unless there is a vault helper.
+
+**The vault helper** does all of that, so approving is the only step. It is a Vaultwarden
+account that Dolibarr runs, Admin of one organization: approval invites the member with the
+chosen collections (use, not change), and within 15 minutes of accepting they are confirmed.
+Set it up once, on the setup page under **Password vault helper**:
+
+1. In the vault, make a **separate organization for members**, with a collection for what they
+   may see, and put the wifi password in it.
+2. Invite the helper to it as Admin, at an address you can read that has no vault account.
+3. Without opening the invitation, copy its link and paste it on the setup page. Dolibarr makes
+   the account, with a random master password nobody keeps.
+4. Press Confirm for the helper in the vault: the last one anybody presses.
+
+Confirming hands over the organization's encryption key, so Dolibarr then holds a key that opens
+every password in **that** organization (encrypted in its database with the key in `conf.php`;
+someone with both can read them). It opens nothing in any other, which is why the main
+organization is refused and why board and administrator logins must stay out of this one. Only
+people Dolibarr gave the vault to are confirmed. Someone who loses access may still remember or
+have copied a password: change it when that matters. If the server is ever broken into, remove
+the helper from the organization and change the passwords in it.
 
 ### Members asking, approvers deciding
 
@@ -1412,6 +1432,13 @@ token for votes) with the day it was put in and a **Rotate by** date. Saving a n
 (rotate by a year later); the date can be changed there, and an empty date means no reminder.
 From 14 days before the date the daily job emails the security owner, once a week, until a new
 key is saved. Keys put in before 0.39 show "not noted" until replaced or given a date.
+
+### Updating to 0.49
+
+Approving someone for the password vault can now be the only step: a vault helper invites them,
+gives them the shared passwords and confirms them. Until it is set up nothing changes. See
+**Password vault (Vaultwarden)** for the four one-time steps. The service's targets stay as they
+are; people given the vault from then on go to the members organization.
 
 ### Updating to 0.48
 
