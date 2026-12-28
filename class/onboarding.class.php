@@ -520,7 +520,7 @@ class OnboardingService
 
 	/**
 	 * @param string $email Email
-	 * @return string Normalised, without a +tag: ann+test@x.org is ann@x.org
+	 * @return string Normalised, without a +tag: ann+test@example.org is ann@example.org
 	 */
 	private static function withoutPlus($email)
 	{
