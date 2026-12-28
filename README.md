@@ -156,6 +156,7 @@ The first start takes a few minutes. Then:
 | http://localhost:8090 | Fake Givebutter: charge again, fail, cancel or resume a plan |
 | http://localhost:8025 | Every email the system sent |
 | http://localhost:8091/control | Fake authentik for access requests (address `http://authentik:9000`, token `sandbox-authentik-token`) |
+| http://localhost:8092/control | Fake AI gateway and password vault for access requests (addresses `http://services:9100`) |
 
 On another machine such as Unraid, set `SANDBOX_HOST` to that machine's address first so
 links in emails and the pay button point at it. To test a website branch, set `WEBSITE_REF`
@@ -1309,10 +1310,12 @@ token**).
 - The person is found by the email on their member card (case ignored), else by the authentik
   account id stored when it was first given. Two accounts with the same email, a turned-off
   account or a service account are refused, for a person to sort out in authentik.
-- No account: a single-use invitation to the sign-up flow (`cgw-invite`, valid 7 days) is
-  made with their email and the group in `fixed_data` (`email`, `cgw_group`, `name`), so
-  signing up gives the access. The grant shows as **invited**; Grant again after they sign up
-  turns it active. An open invitation is reused, not doubled. The link is shown once to whoever
+- No account: there is one sign-up link per person. The first service makes it, and while it is
+  open every later service gives out the same link; whatever group it does not carry is added
+  within 15 minutes of signing up, and the member is told once. It is a
+  single-use invitation to the sign-up flow (`cgw-invite`, valid 7 days), made with their email and the group in `fixed_data` (`email`, `cgw_group`, `name`), so
+  signing up gives the access. The grant shows as **invited** and turns active by itself once
+  they sign up. The link is shown once to whoever
   pressed Grant, to send themselves; it is never written to the log.
 - Pause and Remove both take the person out of the group (authentik has no paused membership).
   The account itself is never changed: the token cannot, so turning an account off stays a
@@ -1325,6 +1328,31 @@ token**).
 - **Check the authentik connection** (setup page, Keys Dolibarr holds) reads who the token is
   and whether the groups and the sign-up flow exist, and changes nothing. It also works while
   Access requests is off, so the token can be tried first.
+
+### AI gateway keys (LiteLLM)
+
+A target `{"type":"litellm","key":"member"}` makes the member an API key named
+`member-<card id>` in the LiteLLM team on the setup page; the team decides the models and any
+budget. The approval email links to the member's access page, where **Show my API key** shows
+it once. A key is never mailed, stored in Dolibarr or logged; showing it again makes a new one
+and stops the old. Pause and Remove delete it. No authentik account is needed to use a key.
+
+Set up once, with the master key: a team (its models); a user `svc-dolibarr` (role
+`internal_user`, models `no-default-models`) in it as a plain member; team member permissions
+`/key/generate`, `/key/delete` and `/key/list`; and a key for that user with models
+`no-default-models` and allowed routes `/key/generate`, `/key/list` and `/key/delete`. That key
+can touch no one else's keys, calls no model, and any key it made outside the team would reach
+no model either (that is what `no-default-models` on the user is for).
+
+### Password vault (Vaultwarden)
+
+A target `{"type":"vaultwarden","org":"cgw"}` invites the member to the organization, through
+its import API and the organization's API key (the organization, Settings, Organization info,
+API key: `client_id` and `client_secret` go on the setup page). Pause and Remove revoke them; an
+Owner is never revoked. List the authentik target first: someone with no account yet is invited
+only once they have signed up, since the vault opens with that account. The member then signs in with single sign-on and has their own vault.
+To see the organization's **shared** passwords they must still be confirmed by an organization
+admin in the vault: that hands over the encryption key, which no server holds.
 
 ### Members asking, approvers deciding
 
@@ -1384,6 +1412,16 @@ token for votes) with the day it was put in and a **Rotate by** date. Saving a n
 (rotate by a year later); the date can be changed there, and an empty date means no reminder.
 From 14 days before the date the daily job emails the security owner, once a week, until a new
 key is saved. Keys put in before 0.39 show "not noted" until replaced or given a date.
+
+### Updating to 0.48
+
+One approval now does everything: the AI gateway key, the vault invitation and one sign-up
+link. Fill in the AI gateway and vault settings under Access requests, press their two **Check
+the ... connection** buttons, then edit the services (Members, Access services) so their targets
+are `[{"type":"authentik","group":"cgw-litellm"},{"type":"litellm","key":"member"}]` and
+`[{"type":"authentik","group":"cgw-vaultwarden"},{"type":"vaultwarden","org":"cgw"}]`. Until then
+they work as before. Approve and Reject (access and purchase requests) also take one press now,
+however soon after the page opens.
 
 ### Updating to 0.47
 

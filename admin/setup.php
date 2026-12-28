@@ -25,6 +25,8 @@ dol_include_once('/onboarding/class/venmo.class.php');
 dol_include_once('/onboarding/class/keys.class.php');
 dol_include_once('/onboarding/class/access.class.php');
 dol_include_once('/onboarding/class/provisioner/authentik.class.php');
+dol_include_once('/onboarding/class/provisioner/litellm.class.php');
+dol_include_once('/onboarding/class/provisioner/vaultwarden.class.php');
 
 if (!$user->admin) {
 	accessforbidden();
@@ -221,6 +223,12 @@ $sections = array(
 		'ONBOARDING_AUTHENTIK_GROUPS' => array('authentik groups Dolibarr may change', 'text', 'Comma separated. Default '.str_replace(',', ', ', OnboardingProvisionerAuthentik::DEFAULT_GROUPS).'. '.implode(' and ', OnboardingAccess::REFUSED_GROUPS).' are never changed, whatever this says. Keep it the same as the groups svc-dolibarr-access\'s role allows in authentik.'),
 		'ONBOARDING_AUTHENTIK_INVITE_FLOW' => array('Sign-up flow for invitations', 'text', 'Default '.OnboardingProvisionerAuthentik::DEFAULT_FLOW.'. Someone given access who has no authentik account gets a single-use invitation to this flow carrying their email and the group(s), so signing up gives the access. The link is shown to whoever pressed Grant; it is never logged.'),
 		'ONBOARDING_AUTHENTIK_INVITE_DAYS' => array('Invitations valid for (days)', 'text', 'Default '.OnboardingProvisionerAuthentik::DEFAULT_INVITE_DAYS.', at most 30.'),
+		'ONBOARDING_LITELLM_URL' => array('AI gateway (LiteLLM) address', 'text', 'For example https://llm.comogadget.casa (https only), without /v1. Used for access services with a litellm target: approval makes the member an API key.'),
+		'ONBOARDING_LITELLM_KEY' => array('AI gateway key', 'secret', 'A LiteLLM key of the user svc-dolibarr, a plain member of the team below who may only make, list and delete that team\'s keys. Never the master key.'),
+		'ONBOARDING_LITELLM_TEAM' => array('AI gateway team id', 'text', 'The LiteLLM team the members\' keys belong to. Its models and budget apply to them.'),
+		'ONBOARDING_VAULTWARDEN_URL' => array('Password vault (Vaultwarden) address', 'text', 'For example https://vault.comogadget.casa (https only). Used for access services with a vaultwarden target: approval invites the member.'),
+		'ONBOARDING_VAULTWARDEN_CLIENT_ID' => array('Vaultwarden organization client id', 'text', 'Vaultwarden, the organization, Settings, Organization info, API key: client_id. It starts with organization.'),
+		'ONBOARDING_VAULTWARDEN_KEY' => array('Vaultwarden organization key', 'secret', 'client_secret from the same place. It can invite and revoke members of the organization; it cannot read passwords.'),
 	),
 	'Free classes' => array(
 		'ONBOARDING_GCAL_SCRIPT_URL' => array('Calendar script address', 'text', 'The Web app URL of the Google Apps Script that edits the calendar (google/calendar-bridge.gs in this module; see the README, Free classes). It starts https://script.google.com/macros/s/ and ends /exec.'),
@@ -252,6 +260,12 @@ if ($action == 'save') {
 			}
 			if ($name == 'ONBOARDING_API_KEY' && strlen($value) < 24) {
 				setEventMessages('The website key must be at least 24 characters. It was not changed.', null, 'errors');
+				$errors++;
+				continue;
+			}
+			$keyUrls = array('ONBOARDING_LITELLM_URL' => 'AI gateway', 'ONBOARDING_VAULTWARDEN_URL' => 'password vault');
+			if (isset($keyUrls[$name]) && $value !== '' && !OnboardingProvisionerHttp::safe($value)) {
+				setEventMessages('The '.$keyUrls[$name].' address must start with https://, so the key is never sent in the clear. It was not changed.', null, 'errors');
 				$errors++;
 				continue;
 			}
@@ -357,6 +371,13 @@ if (in_array($action, array('homeeveryone', 'homeoff', 'homereset'), true)) {
 	// Reset homepage on the CGW home page comes back there.
 	$back = onboarding_back();
 	header('Location: '.($back !== '' ? $back : $_SERVER['PHP_SELF']));
+	exit;
+}
+if ($action == 'litellmtest' || $action == 'vaultwardentest') {
+	// Read only: whether the key is accepted.
+	$t = ($action == 'litellmtest' ? new OnboardingProvisionerLitellm($db) : new OnboardingProvisionerVaultwarden($db))->test();
+	setEventMessages(implode(' ', $t['lines']), null, $t['ok'] ? 'mesgs' : 'errors');
+	header('Location: '.$_SERVER['PHP_SELF'].'#keys');
 	exit;
 }
 if ($action == 'authentiktest') {
@@ -653,6 +674,11 @@ if (OnboardingAccess::enabled() || $authentikReady) {
 	}
 	if ($authentikReady) {
 		print '<a class="butAction" href="'.$_SERVER['PHP_SELF'].'?action=authentiktest&token='.newToken().'">Check the authentik connection</a> <span class="opacitymedium small">(reads only: who the token is, and whether the groups and the sign-up flow exist)</span>';
+	}
+	foreach (array('litellmtest' => array('AI gateway', new OnboardingProvisionerLitellm($db)), 'vaultwardentest' => array('password vault', new OnboardingProvisionerVaultwarden($db))) as $test => $what) {
+		if ($what[1]->configured()) {
+			print ' <a class="butAction" href="'.$_SERVER['PHP_SELF'].'?action='.$test.'&token='.newToken().'">Check the '.$what[0].' connection</a>';
+		}
 	}
 	print '</td></tr>';
 	if (OnboardingAccess::enabled()) {

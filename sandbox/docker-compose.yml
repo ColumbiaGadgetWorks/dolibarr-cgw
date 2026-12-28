@@ -86,6 +86,16 @@ services:
     volumes:
       - ./mock-authentik.js:/app/mock-authentik.js:ro
 
+  # A fake AI gateway (LiteLLM) and password vault (Vaultwarden) for access requests
+  # (setup page: both addresses http://services:9100; keys in mock-services.js).
+  services:
+    image: node:22.24.0-alpine
+    command: ["node", "/app/mock-services.js"]
+    ports:
+      - "8092:9100"
+    volumes:
+      - ./mock-services.js:/app/mock-services.js:ro
+
   mail:
     image: axllent/mailpit:v1.34.1
     ports:

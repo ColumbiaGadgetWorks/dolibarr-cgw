@@ -157,20 +157,26 @@ try {
   assert.equal((await ak()).invitations.length, 1, 'granting again reuses the open invitation');
   assert.equal(g.links['authentik:cgw-dolibarr'], `http://authentik:9000/if/flow/cgw-invite/?itoken=${inv[0].pk}`);
 
-  step('a second group while invited: one new invitation carrying both');
+  step('a second group while invited: the same invitation, so there is one link');
   const llmRef = `e2e-ak-llm-${short}`;
   newService(llmRef, 'cgw-litellm');
   g = ac('grant', bob, llmRef);
   assert.equal(g.results['authentik:cgw-litellm'], 'invite');
   inv = (await ak()).invitations;
-  assert.equal(inv.length, 2);
-  const newest = inv.find((i) => i.fixed_data.cgw_group.includes('cgw-litellm'));
-  assert.equal(newest.fixed_data.cgw_group, 'cgw-litellm,cgw-dolibarr');
+  assert.equal(inv.length, 1);
+  const newest = inv[0];
+  assert.equal(g.links['authentik:cgw-litellm'], `http://authentik:9000/if/flow/cgw-invite/?itoken=${newest.pk}`);
+  assert.match(ac('log', bob)[0].detail, /is used for this too, and cgw-litellm is added within 15 minutes of signing up/);
 
   step('pausing while invited warns that the invitation still gives the group');
   g = ac('revoke', bob, llmRef, 'pause', 'admin');
   assert.equal(g.ok, true);
-  assert.match(ac('log', bob)[0].detail, /has no authentik account; the invitation dolibarr-m\d+-\d+ \(until .*\) would still add them to cgw-litellm/);
+  assert.match(ac('log', bob)[0].detail, /has no authentik account \(admin\)$/, 'it never carried this one');
+  g = ac('revoke', bob, dolibarrRef, 'pause', 'admin');
+  assert.equal(g.ok, true);
+  assert.match(ac('log', bob)[0].detail, /has no authentik account; the invitation dolibarr-m\d+-\d+ \(until .*\) would still add them to cgw-dolibarr/);
+  assert.equal(ac('grant', bob, dolibarrRef).ok, true);
+  assert.equal(grantOf(bob, dolibarrRef).status, 'invited');
 
   step('after signing up, granting again finds the account');
   await ak({ enroll: { invitation: newest.pk, username: `bob${short}` } });

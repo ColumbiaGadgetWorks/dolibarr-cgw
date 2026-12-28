@@ -72,9 +72,9 @@ function onboarding_access_page($title, $html, $code = 200)
 	print 'h1{font-size:1.4rem}h2{font-size:1.1rem;margin:0}.meta{color:#555}dl{display:grid;grid-template-columns:8rem 1fr;gap:.2rem 1rem}dt{color:#555}dd{margin:0}';
 	print '.svc{border:1px solid #ddd;border-radius:8px;padding:.8rem 1rem;margin:.8rem 0}.state{color:#555}';
 	print 'input[type=email],textarea{width:100%;font:inherit;padding:.4rem;box-sizing:border-box}';
-	print 'button{font-size:1rem;padding:.5rem 1.2rem;border:0;border-radius:6px;color:#fff;cursor:pointer;background:#2d6a4f}.no{background:#9b2226}.quiet{background:#666}';
+	print 'button{font-size:1rem;padding:.5rem 1.2rem;border:0;border-radius:6px;color:#fff;cursor:pointer;background:#2d6a4f}.no{background:#9b2226}.quiet{background:#666}.key{display:block;width:100%;box-sizing:border-box;padding:.6rem;border:1px solid #ccc;background:#f3f3f3;border-radius:6px;font:1rem monospace}';
 	print '.ok{color:#2d6a4f;font-weight:600}.err{color:#9b2226;font-weight:600}</style></head><body>';
-	print '<p class="meta">'.$org.'</p><h1>'.dol_escape_htmltag($title).'</h1>'.$html.'</body></html>';
+	print '<p class="meta">'.$org.'</p><h1>'.dol_escape_htmltag($title).'</h1>'.$html.OnboardingPurchase::pressOnceScript().'</body></html>';
 	$db->close();
 	exit;
 }
@@ -190,6 +190,37 @@ if (GETPOSTISSET('m')) {
 		if ($check == 'ok' && GETPOST('do', 'aZ09') == 'cancel') {
 			onboarding_access_back($link, array('said' => $ar->cancel((int) GETPOST('req', 'int'), $mid) ? 'Withdrawn.' : 'It could not be withdrawn (already decided?).'));
 		}
+		if ($check == 'ok' && GETPOST('do', 'aZ09') == 'signup') {
+			// The invitation again (a new one if it ran out): for an email that got lost.
+			$sid = (int) GETPOST('service', 'int');
+			$waiting = array_filter($ar->ac->grants(array('fk_adherent' => $mid, 'fk_service' => $sid, 'status' => 'invited')));
+			$r = $sid > 0 && $waiting ? $ar->ac->grant($mid, $sid, (string) $m->email) : array('ok' => false, 'links' => array());
+			if (!empty($r['links'])) {
+				header('Location: '.array_values($r['links'])[0], true, 303);
+				$db->close();
+				exit;
+			}
+			onboarding_access_back($link, array('said' => $r['ok'] ? 'Your account is made already, and you have it now.' : 'That did not work. Try again in a few minutes.', 'ok' => $r['ok'] ? 1 : 0));
+		}
+		if ($check == 'ok' && GETPOST('do', 'aZ09') == 'key') {
+			list($apiKey, $error) = $ar->ac->issueKey($mid, (int) GETPOST('service', 'int'), (string) $m->email);
+			if ($error !== '') {
+				dol_syslog('Onboarding: no API key for member '.$mid.': '.$error, LOG_WARNING);
+				onboarding_access_back($link, array('said' => 'No key was made. Try again in a few minutes, or ask an administrator.', 'ok' => 0));
+			}
+			// Shown on this answer only: not stored, not logged, not mailed.
+			onboarding_access_page('Your API key', '<p class="err">Copy it now and save it somewhere safe: this is the only time it is shown.</p>'
+				.'<p><input type="password" id="apikey" class="key" readonly autocomplete="off" spellcheck="false" aria-label="Your API key" data-api-key value="'.dol_escape_htmltag($apiKey).'"></p>'
+				.'<p><button type="button" id="showkey" class="quiet">Show</button> <button type="button" id="copykey">Copy</button> <span id="copied" class="ok" role="status"></span></p>'
+				.'<script>(function(){var k=document.getElementById("apikey"),s=document.getElementById("showkey"),said=document.getElementById("copied");'
+				.'s.onclick=function(){var hide=k.type==="text";k.type=hide?"password":"text";s.textContent=hide?"Show":"Hide";};'
+				.'function byHand(){k.type="text";s.textContent="Hide";k.focus();k.select();said.textContent="Press Ctrl+C (or Cmd+C) to copy it.";}'
+				.'document.getElementById("copykey").onclick=function(){if(!navigator.clipboard){byHand();return;}'
+				.'navigator.clipboard.writeText(k.value).then(function(){said.textContent="Copied.";},byHand);};})();</script>'
+				.'<p>Address (OpenAI compatible): <code>'.dol_escape_htmltag(rtrim(trim(getDolGlobalString('ONBOARDING_LITELLM_URL')), '/')).'/v1</code></p>'
+				.'<p>Keep it to yourself, like a password. If you lose it, make a new one on your access page; any key you had before has stopped working.</p>'
+				.'<p><a href="'.dol_escape_htmltag(preg_replace('#^https?://[^/]+#', '', $link)).'">Back to your access page</a></p>');
+		}
 		if ($check == 'ok') {
 			$r = $ar->submit($mid, (int) GETPOST('service', 'int'), (string) GETPOST('reason', 'restricthtml'), getUserRemoteIP());
 			onboarding_access_back($link, array('said' => $r['message'], 'ok' => $r['ok'] ? 1 : 0));
@@ -200,7 +231,7 @@ if (GETPOSTISSET('m')) {
 		$msg = '<p class="'.(GETPOST('ok', 'int') ? 'ok' : 'err').'">'.dol_escape_htmltag(dol_trunc((string) GETPOST('said', 'alphanohtml'), 300, 'right', 'UTF-8', 1)).'</p>';
 	}
 	$token = $ar->formToken('m:'.$mid);
-	$states = array('have' => 'You have it.', 'invited' => 'You were sent an invitation: create your account with it, and you get it straight away.', 'pending' => 'Asked, waiting for a decision.', 'paused' => '', 'cannot' => '');
+	$states = array('have' => 'You have it.', 'invited' => 'Approved. Create your account to use it: it is ready within 15 minutes of signing up, and we email you then.', 'pending' => 'Asked, waiting for a decision.', 'paused' => '', 'cannot' => '');
 	$html = '<p>Hello '.dol_escape_htmltag(trim($m->firstname)).'. These are the systems you can ask for. An approver decides, and you get an email either way.</p>'.$msg;
 	$list = $ar->catalogue($mid);
 	if (!$list) {
@@ -220,9 +251,16 @@ if (GETPOSTISSET('m')) {
 				.'<p><label>What do you need it for?<br><textarea name="reason" rows="2" maxlength="1000" required></textarea></label></p><button type="submit">Ask for it</button></form>';
 		} else {
 			$html .= '<p class="state">'.dol_escape_htmltag($states[$c['state']] !== '' ? $states[$c['state']] : $c['why']).($c['request'] !== '' ? ' ('.dol_escape_htmltag($c['request']).')' : '').'</p>';
+			if ($c['state'] == 'invited') {
+				$html .= '<form method="post" action="'.$self.'">'.$hidden(array('m' => $mid, 'x' => $x, 'k' => $key, 't' => $token, 'do' => 'signup', 'service' => $c['id'])).'<button type="submit">Create your account</button></form>';
+			}
 			if ($c['state'] == 'pending' && isset($open[$c['request']])) {
 				$html .= '<form method="post" action="'.$self.'">'.$hidden(array('m' => $mid, 'x' => $x, 'k' => $key, 't' => $token, 'do' => 'cancel', 'req' => $open[$c['request']])).'<button type="submit" class="quiet">Withdraw</button></form>';
 			}
+		}
+		if ($c['key']) {
+			$html .= '<form method="post" action="'.$self.'">'.$hidden(array('m' => $mid, 'x' => $x, 'k' => $key, 't' => $token, 'do' => 'key', 'service' => $c['id']))
+				.'<p>Your API key works straight away. It is shown only once, so have somewhere to save it. Making a new one stops the one you had.</p><button type="submit">Show my API key</button></form>';
 		}
 		$html .= '</div>';
 	}
