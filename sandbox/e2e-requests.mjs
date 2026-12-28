@@ -1,7 +1,7 @@
 // End-to-end test of training requests against the sandbox stack: the Zone Boss
 // and appointed trainers, Thursday training nights, paying from the member tab,
 // on Venmo and on Givebutter, trainers taking a night's requests on Discord
-// (combined, one tool a night), no trainer in time, a trainer dropping out, the
+// (combined, several tools a night), no trainer in time, a trainer dropping out, the
 // trainee moving and cancelling, "not ready yet", shop orientation recorded with
 // the first training, the qualified() check, and that a trainer nobody
 // asked for hears nothing on open night.
@@ -222,11 +222,10 @@ const beaCard = await lastAsk('Training request', BEA_ID);
 assert.match((await decide(beaCard.token, BEA_ID, 'confirm')).text, /^Already settled/, 'too late for Bea');
 assert.equal(show(moRef).trainer_email, tom, 'still Tom\'s');
 
-step('one person, one training a night');
+step('one person can ask for two trainings on one night');
 const saw2 = `e2e-planer-${ts}`;
 assert.equal(JSON.parse(bk('tool', JSON.stringify({ ref: saw2, label: `E2E planer ${ts}`, zone: 'Woodworking', fee: 0, seats: 2, minutes: 60, bookable: 1, active: 1 }))).ok, true);
-assert.equal((await api('book', { email: nina, tool: saw2, slot: 0, start: A.start, pay: 'givebutter' })).error, 'clash');
-// The planer's only trainer is Bea; Tom has the saw that night, so she is free for it.
+assert.equal((await api('book', { email: nina, tool: saw2, slot: 0, start: A.start, pay: 'givebutter' })).paid, true);
 assert.ok((await api('dates', { tool: saw2 })).dates.some((d) => d.start === A.start));
 
 step('a request on Givebutter; no trainer takes it in time, so it is cancelled');
@@ -324,7 +323,7 @@ assert.ok(!/Cancel and refund me/.test(ninaPage), 'no refund after "not ready ye
 assert.equal((await api('book', { email: mo, tool: saw, slot: 0, start: D.start, pay: 'tab' })).error, 'trained');
 assert.equal(JSON.parse(bk('appoint', saw, nina)).ok, false, 'a trainer must be a current member');
 
-step('one trainer, two tools: only one can be sold for a night; away nights; dropping out with nobody else');
+step('one trainer takes two tools on one night; away nights; dropping out with nobody else');
 {
   // Two tools only Bea trains on, free, so requests are paid at once.
   const p = saw2;
@@ -336,19 +335,22 @@ step('one trainer, two tools: only one can be sold for a night; away nights; dro
   assert.equal(await offered(q, N), true);
   let x = await api('book', { email: quinn, tool: p, slot: 0, start: N.start, pay: 'givebutter' });
   assert.equal(x.paid, true, JSON.stringify(x));
-  assert.equal(await offered(q, N), false, 'Bea is needed for the planer');
-  assert.equal(await offered(p, N), true, 'which still has a place');
-  assert.equal((await api('book', { email: pat, tool: q, slot: 0, start: N.start, pay: 'givebutter' })).error, 'full');
-
+  assert.equal(await offered(q, N), true, 'her other tool is still offered');
   const ask = await lastAsk('Training request', BEA_ID);
   const claim = ask.card.url;
+  const y = await api('book', { email: pat, tool: q, slot: 0, start: N.start, pay: 'givebutter' });
+  assert.equal(y.paid, true, JSON.stringify(y));
+  assert.match((await decide((await lastAsk(`E2E router ${ts}`, BEA_ID)).token, BEA_ID, 'confirm')).text, /You are their trainer: 1 person/);
   assert.match((await decide(ask.token, BEA_ID, 'confirm')).text, /You are their trainer/);
   assert.match(await press(bk('link', x.ref, 'trainee'), { do: 'other', comment: 'Running late' }), /secretary has your message/);
   assert.equal(show(x.ref).status, 'confirmed', 'a note does not take them off the session');
   assert.ok(await heard(bea, 'A note from Quinn'));
 
   assert.match(await page(claim), /I can&#039;t make it any more|I can't make it any more/, 'the request link lets her drop out later');
-  assert.match(await press(claim, { do: 'away' }), /training is cancelled: 1 trainee was/);
+  assert.equal(show(y.ref).status, 'confirmed', 'both tools are hers');
+  const left = await press(claim, { do: 'away' });
+  assert.equal((left.match(/training is cancelled: 1 trainee was/g) || []).length, 2, 'both trainings of that night');
+  assert.equal(show(y.ref).status, 'needs_new_date');
   assert.equal(show(x.ref).status, 'needs_new_date', 'nobody else to ask');
   assert.equal(await heard(quinn, 'Finding another trainer'), false);
   assert.equal(await offered(p, N), false, 'and the night is not offered while she is away');

@@ -220,11 +220,10 @@ Trainings happen on open night, Thursdays at 18:00 (settings **Training night** 
    shop orientation. They are asked once per tool and night: people who join later are on the
    link's page and are taken along. **I can't that night** means they are not asked about that
    night again; their page of training nights (linked from the email) sets nights ahead too.
-   A night is only offered for a tool while one of its trainers could still do it: not away,
-   and not needed for another tool (a trainer runs one tool a night).
+   A night is only offered for a tool while at least one of its trainers has not said that.
 4. **Taken.** The first trainer to press **I'll be there** trains all of them; the other
-   cards close and everyone is told. A trainer runs one tool a night; anyone asking later
-   for that tool and night joins that trainer straight away.
+   cards close and everyone is told. A trainer can take several tools on one night; anyone
+   asking later for a tool and night already taken joins that trainer straight away.
 5. **Not taken.** A trainer has until three days before the night (**A trainer must take a
    request by**), always at least a day, and noon on the day at the latest (**Late requests:
    taken by**), with one reminder a day before that. Then, or as soon as no trainer is left

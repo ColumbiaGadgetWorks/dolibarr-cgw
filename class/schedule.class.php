@@ -1051,107 +1051,13 @@ class OnboardingSchedule
 	}
 
 	/**
-	 * Who is doing what on one night.
-	 *
-	 * @param int $start Training night start
-	 * @param int $exceptBooking A booking not to count
-	 * @param int $before Count only bookings made before this one (0: all)
-	 * @return array{busy:array<int,int[]>,taken:array<int,int>,waiting:array<int,bool>} Tools each trainer has, trainer per tool, tools waiting for one
-	 */
-	private function night($start, $exceptBooking = 0, $before = 0)
-	{
-		$out = array('busy' => array(), 'taken' => array(), 'waiting' => array());
-		$rows = $this->bk->bookingsWhere("session_start = '".$this->db->idate($start)."' AND (status IN ('paid', 'confirmed') OR (status = 'held' AND hold_until > '".$this->db->idate(OnboardingService::now())."'))");
-		foreach ($rows as $b) {
-			if ((int) $b->rowid == (int) $exceptBooking || ($before && (int) $b->rowid >= (int) $before)) {
-				continue;
-			}
-			if ((int) $b->fk_trainer) {
-				$out['busy'][(int) $b->fk_trainer][] = $b->fk_class ? 0 : (int) $b->fk_tool;
-				if (!$b->fk_class) {
-					$out['taken'][(int) $b->fk_tool] = (int) $b->fk_trainer;
-				}
-			} elseif (!$b->fk_class) {
-				$out['waiting'][(int) $b->fk_tool] = true;
-			}
-		}
-		return $out;
-	}
-
-	/**
-	 * The tool's trainers who could still take it that night: not away, and not
-	 * training another tool then (a trainer runs one tool a night).
-	 *
 	 * @param object $tool Tool
 	 * @param int $start Training night start
-	 * @param array|null $night night(), when already read
-	 * @param array<int,bool>|null $away awayOn(), when already read
-	 * @return array<int,object> Trainers by member id
+	 * @return array<int,object> The tool's trainers who have not said they can't come that night, by member id
 	 */
-	public function freeTrainers($tool, $start, $night = null, $away = null)
+	public function freeTrainers($tool, $start)
 	{
-		$night = $night === null ? $this->night($start) : $night;
-		$away = $away === null ? $this->awayOn($start) : $away;
-		$out = array();
-		foreach ($this->trainers($tool) as $id => $t) {
-			$other = isset($night['busy'][$id]) ? array_diff($night['busy'][$id], array((int) $tool->rowid)) : array();
-			if (!isset($away[$id]) && !$other) {
-				$out[$id] = $t;
-			}
-		}
-		return $out;
-	}
-
-	/**
-	 * Could someone still train this tool that night, along with every other tool
-	 * already asked for? With one trainer for the laser and the CNC, only one of
-	 * them can be sold for the same night.
-	 *
-	 * @param object $tool Tool
-	 * @param int $start Training night start
-	 * @param int $exceptBooking Booking being moved
-	 * @param int $before Count only bookings made before this one (0: all)
-	 * @return bool
-	 */
-	public function canBeTrained($tool, $start, $exceptBooking = 0, $before = 0)
-	{
-		$night = $this->night($start, $exceptBooking, $before);
-		if (isset($night['taken'][(int) $tool->rowid])) {
-			return true;
-		}
-		$away = $this->awayOn($start);
-		$mine = array_keys($this->freeTrainers($tool, $start, $night, $away));
-		if (!$mine) {
-			return false;
-		}
-		$need = array($mine);
-		foreach (array_keys($night['waiting']) as $id) {
-			$o = $id != (int) $tool->rowid && !isset($night['taken'][$id]) ? $this->tool($id) : null;
-			$free = $o ? array_keys($this->freeTrainers($o, $start, $night, $away)) : array();
-			if ($free) {
-				$need[] = $free;
-			}
-		}
-		return self::oneEach($need);
-	}
-
-	/**
-	 * @param array<int,int[]> $need Who could do each job
-	 * @param array<int,bool> $used People already given one
-	 * @return bool Every job can have its own person
-	 */
-	private static function oneEach($need, $used = array())
-	{
-		if (!$need) {
-			return true;
-		}
-		$first = array_shift($need);
-		foreach ($first as $id) {
-			if (!isset($used[$id]) && self::oneEach($need, $used + array($id => true))) {
-				return true;
-			}
-		}
-		return false;
+		return array_diff_key($this->trainers($tool), $this->awayOn($start));
 	}
 
 	/**
@@ -1173,7 +1079,7 @@ class OnboardingSchedule
 	/**
 	 * The nights a training can be requested for: every Thursday (the setting)
 	 * at 18:00 from a day ahead to the booking horizon, less closed days, nights
-	 * the tool's seats are taken, and nights none of its trainers could do.
+	 * the tool's seats are taken, and nights none of its trainers can come.
 	 * Same shape as available(), with slot 0 and no trainer name.
 	 *
 	 * @param int $toolId Tool, 0 for all
@@ -1199,7 +1105,7 @@ class OnboardingSchedule
 					continue;
 				}
 				$used = $this->seatsUsed((int) $tool->rowid, $start, $exceptBooking);
-				if ($used >= $seats || !$this->canBeTrained($tool, $start, $exceptBooking)) {
+				if ($used >= $seats || !$this->freeTrainers($tool, $start)) {
 					continue;
 				}
 				$out[] = array(
