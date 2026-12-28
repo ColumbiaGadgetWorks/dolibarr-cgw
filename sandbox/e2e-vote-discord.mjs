@@ -24,6 +24,12 @@ const tick = (...args) => composeExec(['-u', 'www-data', 'dolibarr', 'php', '/va
 const pu = (...args) => tick('purchase', ...args);
 const dc = (...args) => tick('discord', ...args);
 const vote = (...args) => tick('vote', ...args);
+// A vote's meeting time is unique to the second, so each practice vote here gets its own DAYS.
+const create = (...args) => {
+  const id = vote('create', ...args);
+  assert.ok(Number(id) > 0, `vote "${args[1]}" was not created`);
+  return id;
+};
 const setConst = (k, v) => pu('const', k, v);
 const sql = (q) => composeExec(['db', 'mariadb', '-udolidbuser', '-pdolidbpass', 'dolidb', '-N', '-e', q], { encoding: 'utf8' }).trim();
 const step = (name) => console.log(`\n== ${name}`);
@@ -112,7 +118,7 @@ try {
   assert.equal(dc('url'), 'http://givebutter:8090/api/discord/notify');
 
   step('a practice vote: the officers get its steps as buttons in the approvals channel');
-  const id = vote('create', '0.04', `Discord practice ${n}`, 'test');
+  const id = create('0.04', `Discord practice ${n}`, 'test');
   assert.ok(Number(id) > 0, `vote made: ${id}`);
   let a = await lastAsk(PRES_ID, CHANNEL, /^Set up the vote/);
   assert.equal(a.thread_name, `Vote: Discord practice ${n}`);
@@ -211,7 +217,7 @@ try {
   const type = sql(`SELECT fk_adherent_type FROM llx_adherent WHERE email = '${sec}'`);
   setConst('ONBOARDING_VOTE_TYPES', type);
   for (const e of [sec, pres, vic, dir]) vote('joined', e, '100');
-  const rid = vote('create', '20', `Discord annual ${n}`);
+  const rid = create('20', `Discord annual ${n}`);
   sql(`INSERT INTO llx_onboarding_vote_question (fk_vote, position, kind, title, url, threshold) VALUES (${rid}, 1, 'bylaw', 'Do you approve the dues change?', 'https://github.com/ColumbiaGadgetWorks/bylaws/blob/main/dues.md', 'majority')`);
   a = await lastAsk(SEC_ID, CHANNEL, new RegExp(`Discord annual ${n}`));
   d = await decide(a.token, SEC_ID, 'notice');
@@ -253,7 +259,7 @@ try {
   setConst('ONBOARDING_DISCORD_ONLY', '');
   setConst('ONBOARDING_DISCORD_EMAIL_TOO', '0');
   setConst('ONBOARDING_DISCORD_VOTE_ROLE', ROLE);
-  const qid = vote('create', '0.04', `Discord role ${n}`, 'test');
+  const qid = create('0.05', `Discord role ${n}`, 'test');
   a = await lastAsk(SEC_ID, CHANNEL, new RegExp(`Discord role ${n}`));
   assert.equal(a.require_role, undefined, 'the officers\' steps in the approvals channel need no role');
   d = await decide(a.token, SEC_ID, 'notice');
@@ -271,7 +277,7 @@ try {
   setConst('ONBOARDING_DISCORD_VOTE_ROLE', '');
   setConst('ONBOARDING_DISCORD_EMAIL_TOO', '0');
   setConst('ONBOARDING_DISCORD_ONLY', pres);
-  const oid = vote('create', '0.04', `Discord only ${n}`, 'test');
+  const oid = create('0.06', `Discord only ${n}`, 'test');
   a = await lastAsk(PRES_ID, CHANNEL, new RegExp(`Discord only ${n}`));
   assert.ok(a, 'the President, on the list, gets the steps in the approvals channel');
   assert.equal((await calls('ask')).filter((c) => c.person.user_id !== PRES_ID).length, 0, 'nobody else is asked on Discord');
