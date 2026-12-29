@@ -114,6 +114,35 @@ class OnboardingGivebutter
 	}
 
 	/**
+	 * Pass a payment Givebutter reported on to the website, so a gift counts
+	 * toward its shop fund and is thanked on the kiosk at once. Only the id goes:
+	 * the website reads the gift from Givebutter itself. A notice that does not
+	 * arrive is only logged, since the website also looks for gifts on a schedule.
+	 *
+	 * @param string $event Event name
+	 * @param mixed $data Event data
+	 * @return bool Accepted by the website
+	 */
+	public function tellWebsite($event, $data)
+	{
+		$base = rtrim(getDolGlobalString('ONBOARDING_WEBSITE_URL'), '/');
+		$key = getDolGlobalString('ONBOARDING_API_KEY');
+		$id = is_array($data) && isset($data['id']) && is_scalar($data['id']) ? (string) $data['id'] : '';
+		if ($event != 'transaction.succeeded' || $id === '' || $base === '' || $key === '') {
+			return false;
+		}
+		require_once DOL_DOCUMENT_ROOT.'/core/lib/geturl.lib.php';
+		// Givebutter is waiting for its answer: give up after a few seconds.
+		$r = getURLContent($base.'/api/fund/gift', 'POSTALREADYFORMATED', json_encode(array('id' => $id)), 1, array('Content-Type: application/json', 'X-Onboarding-Key: '.$key), array('http', 'https'), 2, -1, 3, 5);
+		$code = isset($r['http_code']) ? (int) $r['http_code'] : 0;
+		if ($code == 202) {
+			return true;
+		}
+		dol_syslog('Onboarding: the website did not take the notice of Givebutter payment '.$id.': HTTP '.$code.' '.(isset($r['curl_error_msg']) ? $r['curl_error_msg'] : ''), LOG_WARNING);
+		return false;
+	}
+
+	/**
 	 * @return OnboardingGbBank Givebutter money on the Givebutter bank account
 	 */
 	public function bank()

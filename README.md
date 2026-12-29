@@ -1453,6 +1453,13 @@ token for votes) with the day it was put in and a **Rotate by** date. Saving a n
 From 14 days before the date the daily job emails the security owner, once a week, until a new
 key is saved. Keys put in before 0.39 show "not noted" until replaced or given a date.
 
+### Updating to 0.52
+
+When Givebutter reports a payment, Dolibarr now passes its id to the website, so a gift shows on the
+kiosk's fund totals and is thanked there without waiting for the website's own check. Nothing to
+set: it uses the **Website** address and the **Key for the website**. A notice the website does not
+take is only logged (the website finds the gift later by itself).
+
 ### Updating to 0.51
 
 Approving someone for the main password vault now shows a link to its Members page, where someone

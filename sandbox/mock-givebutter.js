@@ -44,6 +44,7 @@ const legal = {
 // Ids keep growing across restarts, so a restarted sandbox never repeats one.
 let seq = Math.floor(Date.now() / 1000);
 // What Dolibarr asked the (fake) website to post on Discord.
+const gifts = { calls: [], fail: false };
 const discord = { calls: [], users: {}, roles: {}, fail: false };
 
 const iso = () => new Date().toISOString();
@@ -416,6 +417,16 @@ http.createServer(async (req, res) => {
     if (path === '/gcal/echo' && req.method === 'GET') {
       const a = gcal.answers.get(url.searchParams.get('r') || '');
       return a ? json(res, 200, a) : send(res, 404, 'Not found', 'text/plain');
+    }
+    // Fake website taking notice of a gift: records them (GET /control/gifts);
+    // POST /control/gifts {fail} makes it refuse.
+    if (path === '/api/fund/gift' && req.method === 'POST') {
+      gifts.calls.push({ key: req.headers['x-onboarding-key'] || '', ...(await readBody(req)) });
+      return gifts.fail ? json(res, 503, { ok: false }) : json(res, 202, { ok: true });
+    }
+    if (path === '/control/gifts') {
+      if (req.method === 'POST') { gifts.fail = !!(await readBody(req)).fail; gifts.calls = []; }
+      return json(res, 200, { calls: gifts.calls });
     }
     // Fake website Worker for Discord approvals: records what Dolibarr asks it to
     // post (GET /control/discord) and answers as the Worker would. POST /control/discord

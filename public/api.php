@@ -319,6 +319,7 @@ if ($action == 'givebutter') {
 		// Not 2xx, so a real event is delivered again later.
 		onboarding_reply(array('ok' => false, 'error' => 'unverified', 'result' => $result, 'http' => 502));
 	}
+	$svc->givebutter()->tellWebsite($event, isset($in['data']) ? $in['data'] : null);
 	onboarding_reply(array('ok' => true, 'result' => $result));
 }
 
