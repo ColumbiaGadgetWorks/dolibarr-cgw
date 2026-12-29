@@ -61,7 +61,24 @@ class OnboardingProvisionerVaultwarden implements OnboardingProvisioner
 	 */
 	public function configured()
 	{
-		return OnboardingProvisionerHttp::safe(self::base()) && ($this->helper || (strpos(getDolGlobalString('ONBOARDING_VAULTWARDEN_CLIENT_ID'), 'organization.') === 0 && getDolGlobalString('ONBOARDING_VAULTWARDEN_KEY') !== ''));
+		return OnboardingProvisionerHttp::safe(self::base()) && ($this->helper || self::hasOrgKey());
+	}
+
+	/**
+	 * @return bool Whether the main organization's API key is on the setup page
+	 */
+	public static function hasOrgKey()
+	{
+		return strpos(getDolGlobalString('ONBOARDING_VAULTWARDEN_CLIENT_ID'), 'organization.') === 0 && getDolGlobalString('ONBOARDING_VAULTWARDEN_KEY') !== '';
+	}
+
+	/**
+	 * @param int $memberId Member card
+	 * @return string Their id in the vault organization, from us
+	 */
+	public static function externalId($memberId)
+	{
+		return 'dolibarr-m'.((int) $memberId);
 	}
 
 	/**
@@ -88,7 +105,7 @@ class OnboardingProvisionerVaultwarden implements OnboardingProvisioner
 	/**
 	 * @return array{0:string,1:OnboardingProvisionResult|null} A short-lived token, or a failure
 	 */
-	private function token()
+	private static function token()
 	{
 		$r = OnboardingProvisionerHttp::call('Vaultwarden', 'POST', self::base().'/identity/connect/token', '', array(
 			'grant_type' => 'client_credentials',
@@ -106,6 +123,29 @@ class OnboardingProvisionerVaultwarden implements OnboardingProvisioner
 	}
 
 	/**
+	 * Send people and groups to the main organization's import API.
+	 *
+	 * @param array<int,array<string,mixed>> $members email, externalId, deleted (revoke instead of invite)
+	 * @param array<int,array<string,mixed>> $groups name, externalId, memberExternalIds (the whole list)
+	 * @return OnboardingProvisionResult|null A failure
+	 */
+	public static function orgImport($members, $groups)
+	{
+		list($token, $fail) = self::token();
+		if ($fail) {
+			return $fail;
+		}
+		// overwriteExisting false: everyone not named here is left alone.
+		$r = OnboardingProvisionerHttp::call('Vaultwarden', 'POST', self::base().'/api/public/organization/import', $token, array(
+			'groups' => $groups,
+			'members' => $members,
+			'overwriteExisting' => false,
+			'largeImport' => false,
+		));
+		return $r['error'] !== '' ? OnboardingProvisionerHttp::failure($r) : null;
+	}
+
+	/**
 	 * @param object $member Member
 	 * @param string $email Their email in the vault
 	 * @param bool $deleted Revoke instead of invite
@@ -113,18 +153,7 @@ class OnboardingProvisionerVaultwarden implements OnboardingProvisioner
 	 */
 	private function import($member, $email, $deleted)
 	{
-		list($token, $fail) = $this->token();
-		if ($fail) {
-			return $fail;
-		}
-		// overwriteExisting false: everyone not named here is left alone.
-		$r = OnboardingProvisionerHttp::call('Vaultwarden', 'POST', self::base().'/api/public/organization/import', $token, array(
-			'groups' => array(),
-			'members' => array(array('email' => $email, 'externalId' => 'dolibarr-m'.((int) $member->rowid), 'deleted' => (bool) $deleted)),
-			'overwriteExisting' => false,
-			'largeImport' => false,
-		));
-		return $r['error'] !== '' ? OnboardingProvisionerHttp::failure($r) : null;
+		return self::orgImport(array(array('email' => $email, 'externalId' => self::externalId($member->rowid), 'deleted' => (bool) $deleted)), array());
 	}
 
 	/**
@@ -200,9 +229,15 @@ class OnboardingProvisionerVaultwarden implements OnboardingProvisioner
 		}
 		if ($this->helper) {
 			$s = $this->helper->status();
-			return array('ok' => $s['ok'], 'lines' => array($s['ok'] ? 'The vault helper works in '.$s['name'].'.' : $s['error']));
+			$out = array('ok' => $s['ok'], 'lines' => array($s['ok'] ? 'The vault helper works in '.$s['name'].'.' : $s['error']));
+			if (self::hasOrgKey()) {
+				list(, $fail) = self::token();
+				$out['ok'] = $out['ok'] && !$fail;
+				$out['lines'][] = $fail ? $fail->message : 'Vaultwarden accepted the main organization\'s key.';
+			}
+			return $out;
 		}
-		list(, $fail) = $this->token();
+		list(, $fail) = self::token();
 		return array('ok' => !$fail, 'lines' => array($fail ? $fail->message : 'Vaultwarden accepted the organization key.'));
 	}
 }

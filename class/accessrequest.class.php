@@ -287,6 +287,15 @@ class OnboardingAccessRequest
 				if (!in_array(substr($r, 9), $trained, true)) {
 					return 'It needs training on '.substr($r, 9).' first.';
 				}
+			} elseif (strpos($r, 'service:') === 0) {
+				$s = $this->ac->service(substr($r, 8));
+				$held = array();
+				foreach ($s ? $this->ac->grants(array('fk_adherent' => (int) $m->rowid, 'fk_service' => (int) $s->rowid)) : array() as $g) {
+					$held[] = (string) $g->status;
+				}
+				if (!$held || array_diff($held, array('active', 'warned'))) {
+					return 'You need '.($s ? $s->label : substr($r, 8)).' first.';
+				}
 			}
 		}
 		return '';
@@ -674,6 +683,27 @@ class OnboardingAccessRequest
 	}
 
 	/**
+	 * What is left for an administrator once a request is approved: Dolibarr cannot confirm
+	 * someone new to the main vault, because it does not hold the key to it.
+	 *
+	 * @param object $row Request
+	 * @return string '' when nothing is
+	 */
+	public function leftToDo($row)
+	{
+		$s = $this->ac->service((int) $row->fk_service);
+		if (!$s || $row->status != 'granted' || !in_array('vaultgroup', array_column(OnboardingAccess::targetsOf($s), 'type'), true)) {
+			return '';
+		}
+		foreach ($this->ac->grants(array('fk_adherent' => (int) $row->fk_adherent)) as $g) {
+			if (strpos((string) $g->target, 'vaultgroup:') === 0 && (int) $g->fk_service !== (int) $row->fk_service && $g->status != 'error') {
+				return '';
+			}
+		}
+		return 'If they are new to the main vault, one step is left: when they accept its invitation the vault emails the organization\'s billing address, and someone then presses Confirm for them there (Members). Never again after that.';
+	}
+
+	/**
 	 * What a member does next with services they were just given.
 	 *
 	 * @param int $memberId Member card
@@ -684,11 +714,15 @@ class OnboardingAccessRequest
 	public function howTo($memberId, $serviceIds, $links = array())
 	{
 		$vault = '';
+		$groups = array();
 		$key = false;
 		foreach ($serviceIds as $id) {
 			$s = $this->ac->service((int) $id);
 			foreach ($s ? OnboardingAccess::targetsOf($s) : array() as $t) {
 				$key = $key || $t['type'] == 'litellm';
+				if ($t['type'] == 'vaultgroup') {
+					$groups[] = (string) $t['group'];
+				}
 				if ($t['type'] == 'vaultwarden') {
 					$vault = rtrim(trim(getDolGlobalString('ONBOARDING_VAULTWARDEN_URL')), '/');
 				}
@@ -704,6 +738,10 @@ class OnboardingAccessRequest
 			$out .= "\n\nPassword vault: ".($links ? 'within 15 minutes of creating your account, the vault emails you an invitation. ' : 'the vault emails you an invitation (not if you were in it before). ')
 				."Open it, or go to ".$vault." , and choose Use single sign-on with this email address. The first time, you choose a master password; nobody can recover it for you."
 				.(OnboardingVaultHelper::exists() ? " The shared passwords show up within 15 minutes of accepting." : '');
+		}
+		if ($groups) {
+			$out .= "\n\n".implode(' and ', $groups)." passwords: if the vault emails you an invitation, accept it; an administrator then confirms you, and the passwords show up."
+				." If it does not, you are in already: they show up the next time your vault syncs.";
 		}
 		if ($key) {
 			$out .= "\n\nAPI key: show it to yourself here (the link works for ".self::LINK_HOURS." hours):\n\n".$this->memberLink($memberId)
@@ -777,7 +815,8 @@ class OnboardingAccessRequest
 		if ($r == 'approved' && $req && $req->status == 'failed') {
 			return array('ok' => true, 'text' => 'Approved, but giving it did not work yet; the administrators were alerted.');
 		}
-		return array('ok' => true, 'text' => isset($texts[$r]) ? $texts[$r] : $r);
+		$left = $r == 'approved' && $req ? $this->leftToDo($req) : '';
+		return array('ok' => true, 'text' => (isset($texts[$r]) ? $texts[$r] : $r).($left !== '' ? ' '.$left : ''));
 	}
 
 	/**

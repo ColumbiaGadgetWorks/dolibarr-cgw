@@ -30,6 +30,7 @@ class OnboardingAccess
 		'authentik' => 'group',
 		'github' => 'team',
 		'vaultwarden' => 'org',
+		'vaultgroup' => 'group',
 		'litellm' => 'key',
 		'tailscale' => 'group',
 		'discord' => 'role',
@@ -250,8 +251,8 @@ class OnboardingAccess
 			return array(array(), 'Requires must be a JSON list, e.g. ["membership", "training:laser"].');
 		}
 		foreach ($list as $r) {
-			if (!is_string($r) || !preg_match('/^(membership|role:[a-z0-9][a-z0-9-]*|training:[a-z0-9][a-z0-9-]*)$/', $r)) {
-				return array(array(), 'Requires: each entry is membership, role:<tag> or training:<tool id>.');
+			if (!is_string($r) || !preg_match('/^(membership|role:[a-z0-9][a-z0-9-]*|training:[a-z0-9][a-z0-9-]*|service:[a-z0-9][a-z0-9-]*)$/', $r)) {
+				return array(array(), 'Requires: each entry is membership, role:<tag>, training:<tool id> or service:<service id>.');
 			}
 		}
 		return array(array_values(array_unique($list)), '');
@@ -310,6 +311,11 @@ class OnboardingAccess
 		list($requires, $e) = self::parseRequires(isset($in['requires']) ? $in['requires'] : '');
 		if ($e !== '') {
 			return $fail($e);
+		}
+		foreach (preg_grep('/^service:/', $requires) as $r) {
+			if (substr($r, 8) === $ref || !$this->service(substr($r, 8))) {
+				return $fail('Requires: there is no other service with the id '.substr($r, 8).'.');
+			}
 		}
 		list($roles, $e) = self::parseRoles(isset($in['approver_roles']) ? $in['approver_roles'] : '');
 		if ($e !== '') {
@@ -456,6 +462,9 @@ class OnboardingAccess
 			} elseif ($type == 'vaultwarden') {
 				dol_include_once('/onboarding/class/provisioner/vaultwarden.class.php');
 				$p = new OnboardingProvisionerVaultwarden($this->db);
+			} elseif ($type == 'vaultgroup') {
+				dol_include_once('/onboarding/class/provisioner/vaultgroup.class.php');
+				$p = new OnboardingProvisionerVaultgroup($this->db);
 			}
 			$this->provisioners[$type] = $p;
 		}
@@ -579,7 +588,7 @@ class OnboardingAccess
 			$mt->external_id = $row ? (string) $row->external_id : '';
 			if (!$prov || !$prov->configured()) {
 				$r = OnboardingProvisionResult::failed($prov ? 'The '.$t['type'].' connection is not set up.' : 'There is no '.$t['type'].' provisioner yet.', false);
-			} elseif ($what == 'grant' && $noAccount && $t['type'] == 'vaultwarden') {
+			} elseif ($what == 'grant' && $noAccount && in_array($t['type'], array('vaultwarden', 'vaultgroup'), true)) {
 				// Its own invitation email opens with the account they do not have yet.
 				$r = OnboardingProvisionResult::invited('', 'invited to the vault once they have signed up');
 			} else {
@@ -626,6 +635,42 @@ class OnboardingAccess
 		}
 		$out['ok'] = $ok;
 		$out['message'] = ($ok ? ($what == 'grant' ? 'Given: ' : 'Taken away: ') : 'Not all done: ').$s->label;
+		return $out;
+	}
+
+	/**
+	 * The main vault's groups that services give, for the setup page and the nightly check.
+	 *
+	 * @return string[] Names
+	 */
+	public function vaultGroups()
+	{
+		$out = array();
+		foreach ($this->services() as $s) {
+			foreach (self::targetsOf($s) as $t) {
+				if ($t['type'] == 'vaultgroup') {
+					$out[(string) $t['group']] = (string) $t['group'];
+				}
+			}
+		}
+		return array_values($out);
+	}
+
+	/**
+	 * Send each of those groups its member list again, making the ones that are missing.
+	 *
+	 * @return string[] What went wrong
+	 */
+	public function syncVaultGroups()
+	{
+		$out = array();
+		$prov = $this->provisioner('vaultgroup');
+		foreach ($this->vaultGroups() as $g) {
+			$fail = $prov->configured() ? $prov->sync($g) : OnboardingProvisionResult::failed('the main organization\'s API key is not set.');
+			if ($fail) {
+				$out[] = $g.': '.$fail->message;
+			}
+		}
 		return $out;
 	}
 

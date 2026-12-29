@@ -166,7 +166,7 @@ if ($action == 'edit') {
 		}, array_keys(OnboardingAccess::TARGET_TYPES), OnboardingAccess::TARGET_TYPES)).'. The authentik groups '.implode(' and ', OnboardingAccess::REFUSED_GROUPS).' are never given this way.');
 		$row('Approver roles', '<input name="approver_roles" class="minwidth300" value="'.$v('approver_roles').'">', 'Role tags whose holders decide, comma separated, e.g. security, treasurer. An approver decides their own request only while there is no other approver.');
 		$row('Approvals needed', '<input name="approvals_needed" class="width50" value="'.$v('approvals_needed', '1').'">', '0: given without asking anyone.');
-		$row('Requires', '<input name="requires" class="minwidth400" value="'.$v('requires').'" spellcheck="false">', 'A JSON list of what a member needs to ask, e.g. <code>["membership", "role:security", "training:laser"]</code>. Empty: anyone with a member card.');
+		$row('Requires', '<input name="requires" class="minwidth400" value="'.$v('requires').'" spellcheck="false">', 'A JSON list of what a member needs to ask, e.g. <code>["membership", "role:security", "training:laser", "service:vaultwarden"]</code> (service: they must hold that one already). Empty: anyone with a member card.');
 		$row('Protected', '<input type="checkbox" name="protected" value="1"'.($s && !empty($s->protected) ? ' checked' : '').'>', 'Never taken away automatically, even when the member stops meeting the requirements.');
 		$row('In use', '<input type="checkbox" name="active" value="1"'.(!$s || !empty($s->active) ? ' checked' : '').'>', 'Off: nobody can ask for it or be given it. What people hold is kept.');
 		print '</table>';

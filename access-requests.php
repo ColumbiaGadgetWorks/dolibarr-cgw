@@ -44,6 +44,9 @@ if (in_array($action, array('approve', 'reject'), true) && $_SERVER['REQUEST_MET
 	if ($r == 'approved' && $row && $row->status == 'failed') {
 		$says['approved'] = array('Approved, but giving it failed: see the log, then grant it from the member card\'s Access tab.', 'errors');
 	}
+	if ($r == 'approved' && $row && $ar->leftToDo($row) !== '') {
+		$says['approved'][0] .= ' '.$ar->leftToDo($row);
+	}
 	list($text, $kind) = isset($says[$r]) ? $says[$r] : array($r, 'warnings');
 	setEventMessages($text, null, $kind);
 	header('Location: '.$_SERVER['PHP_SELF'].($status !== '' ? '?status='.$status : ''));

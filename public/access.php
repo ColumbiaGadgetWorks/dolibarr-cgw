@@ -151,7 +151,7 @@ if (GETPOSTISSET('r')) {
 	);
 	if ($said !== '' && isset($says[$said])) {
 		$ok = in_array($said, array('approved', 'done', 'rejected', 'already'), true);
-		$extra = $said == 'approved' && $row->status == 'failed' ? ' Giving it did not work yet; the administrators were alerted.' : '';
+		$extra = $said == 'approved' && $row->status == 'failed' ? ' Giving it did not work yet; the administrators were alerted.' : ($said == 'approved' ? rtrim(' '.$ar->leftToDo($row)) : '');
 		onboarding_access_page($ok ? 'Done' : 'Not allowed', '<p class="'.($ok ? 'ok' : 'err').'">'.dol_escape_htmltag($says[$said].$extra).'</p>'.$facts, $ok ? 200 : 403);
 	}
 	if ($row->status != 'pending') {

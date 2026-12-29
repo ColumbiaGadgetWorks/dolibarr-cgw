@@ -230,6 +230,44 @@ try {
   assert.match(ac('confirmvault'), /0 confirmed$/);
   assert.equal(ac('grant', will, vault).ok, true);
   assert.equal((await member(email)).status, 2, 'back without a new invitation');
+
+  step('Finance and Admin in the main vault: asked for one by one, only by someone who has the vault');
+  konst('ONBOARDING_VAULTWARDEN_CLIENT_ID', 'organization.sandbox');
+  const secret = (name, requires) => {
+    const r = ac('save', JSON.stringify({ ref: `aa-${name.toLowerCase()}-${short}`, label: `${name} passwords`, mode: 'request', approvals_needed: 1, approver_roles: 'crafting-boss', requires: JSON.stringify(requires), active: 1, targets: JSON.stringify([{ type: 'vaultgroup', group: name }]) }));
+    return r;
+  };
+  assert.match(secret('Finance', ['service:no-such-one']).error, /no other service/);
+  const needs = ['membership', `service:aa-vault-${short}`];
+  const finance = secret('Finance', needs).id;
+  const admin = secret('Admin', needs).id;
+  mine.push(finance, admin);
+  assert.match(ac('submit', eve, finance, 'Please').message, /You need Password vault first/);
+  const ask = async (member, service) => {
+    assert.equal(ac('submit', member, service, 'Doing the books').ok, true);
+    const r = ac('requests', member).find((x) => Number(x.fk_service) === Number(service));
+    page = await req(approveLink(r));
+    await sleep(2100);
+    done = await req(PAGE, formWith(page.text, 'name="t"'));
+    assert.match(done.location, /res=approved/);
+    return (await req(done.location)).text;
+  };
+  assert.match(await ask(will, finance), /presses Confirm/, 'the approver is told about the one step left');
+  assert.deepEqual((await sv()).groups, { 'dolibarr-finance': { name: 'Finance', members: [`dolibarr-m${will}`] } }, 'Finance only, not Admin');
+  assert.match(await mailText(email, /approved/), /Finance passwords: if the vault emails you/);
+  assert.ok(!/presses Confirm/.test(await ask(will, admin)), 'not said again');
+  assert.equal(ac('grant', eve, finance).ok, true);
+  let g = (await sv()).groups;
+  assert.deepEqual(g['dolibarr-finance'].members, [`dolibarr-m${will}`, `dolibarr-m${eve}`], 'the one before stays in');
+  await sv({ fail: { status: 503, times: 1 } });
+  assert.equal(ac('revoke', will, finance, 'remove', 'admin').ok, false);
+  assert.equal(ac('revoke', will, finance, 'remove', 'admin').ok, true);
+  g = (await sv()).groups;
+  assert.deepEqual([g['dolibarr-finance'].members, g['dolibarr-admin'].members], [[`dolibarr-m${eve}`], [`dolibarr-m${will}`]], 'only Finance is taken away');
+  assert.equal((await sv()).vault[email], 'invited', 'they stay in the main vault');
+  // Eve never had the vault, so the nightly check (e2e-access-requests.mjs) would warn them.
+  assert.equal(ac('revoke', eve, finance, 'remove', 'admin').ok, true);
+  assert.deepEqual((await sv()).groups['dolibarr-finance'].members, []);
   console.log('\nAll access automation checks passed.');
 } finally {
   for (const id of mine) ac('save', JSON.stringify({ ...ac('services').find((s) => Number(s.rowid) === Number(id)), active: 0 }), id);
