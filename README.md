@@ -1284,7 +1284,7 @@ Turned on, administrators get **Members → Onboarding → Access services**:
 - The catalogue: each service has an id, a name, a mode (on request, automatic, or follows a
   role), its targets (a JSON list such as `[{"type":"authentik","group":"cgw-member"}]`; one
   approval gives them all), approver roles and how many approvals it needs, what a member
-  needs to ask (`membership`, `role:<tag>`, `training:<tool id>`), Protected (never taken away
+  needs to ask (`membership`, `role:<tag>`, `training:<tool id>`, `service:<service id>`), Protected (never taken away
   automatically) and In use. The authentik groups `cgw-admin` and `cgw-board` are refused.
   A service nobody has asked for or been given can be deleted; otherwise untick In use.
 - **Log**: every catalogue change, grant, pause, resume, removal and error, newest first.
@@ -1374,6 +1374,23 @@ people Dolibarr gave the vault to are confirmed. Someone who loses access may st
 have copied a password: change it when that matters. If the server is ever broken into, remove
 the helper from the organization and change the passwords in it.
 
+**Collections of the main organization** (Finance, Admin) are given with a target
+`{"type":"vaultgroup","group":"Finance"}`: one service per collection, so each is asked for and
+approved by itself. Dolibarr puts the member in that group of the main organization with its API
+key, which cannot read passwords, so it never holds the key to that organization. That leaves
+one step by hand: the first time someone is let into the main organization, a person presses
+Confirm for them in the vault (it emails the organization's billing address when they accept).
+Every later grant and removal needs nothing more. Set up once:
+
+1. Add the services, for example with `["membership", "service:vaultwarden"]` as Requires, so only
+   people who have the vault already can ask.
+2. Setup page, Password vault helper: **Send the groups to the vault**.
+3. In the vault, the main organization, Groups: choose the collection each group opens.
+
+Dolibarr owns these groups' member lists: someone added to one by hand is taken out at the next
+change. Taking a group away leaves the person in the organization, with anything they were given
+there by hand. Vaultwarden needs `ORG_GROUPS_ENABLED=true`.
+
 ### Members asking, approvers deciding
 
 - The request page is `/custom/onboarding/public/access.php` on the Dolibarr address (no login;
@@ -1432,6 +1449,12 @@ token for votes) with the day it was put in and a **Rotate by** date. Saving a n
 (rotate by a year later); the date can be changed there, and an empty date means no reminder.
 From 14 days before the date the daily job emails the security owner, once a week, until a new
 key is saved. Keys put in before 0.39 show "not noted" until replaced or given a date.
+
+### Updating to 0.50
+
+Collections of the main password vault (Finance, Admin) can be asked for one by one, with the new
+`vaultgroup` target; see **Password vault (Vaultwarden)**. A service can require another one
+(`service:<id>`). Nothing changes until such a service is added.
 
 ### Updating to 0.49
 

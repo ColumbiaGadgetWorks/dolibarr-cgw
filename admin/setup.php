@@ -226,8 +226,8 @@ $sections = array(
 		'ONBOARDING_LITELLM_URL' => array('AI gateway (LiteLLM) address', 'text', 'For example https://llm.comogadget.casa (https only), without /v1. Used for access services with a litellm target: approval makes the member an API key.'),
 		'ONBOARDING_LITELLM_KEY' => array('AI gateway key', 'secret', 'A LiteLLM key of the user svc-dolibarr, a plain member of the team below who may only make, list and delete that team\'s keys. Never the master key.'),
 		'ONBOARDING_LITELLM_TEAM' => array('AI gateway team id', 'text', 'The LiteLLM team the members\' keys belong to. Its models and budget apply to them.'),
-		'ONBOARDING_VAULTWARDEN_URL' => array('Password vault (Vaultwarden) address', 'text', 'For example https://vault.comogadget.casa (https only). Used for access services with a vaultwarden target: approval invites the member.'),
-		'ONBOARDING_VAULTWARDEN_CLIENT_ID' => array('Vaultwarden organization client id', 'text', 'Not used once the Password vault helper above works. Vaultwarden, the organization, Settings, Organization info, API key: client_id. It starts with organization.'),
+		'ONBOARDING_VAULTWARDEN_URL' => array('Password vault (Vaultwarden) address', 'text', 'For example https://vault.comogadget.casa (https only). Used for access services with a vaultwarden target: approval invites the member, and vaultgroup targets: approval puts them in a group of the main organization.'),
+		'ONBOARDING_VAULTWARDEN_CLIENT_ID' => array('Vaultwarden organization client id', 'text', 'For the main organization: the groups people can be given (vaultgroup targets), and inviting members while there is no Password vault helper above. Vaultwarden, the organization, Settings, Organization info, API key: client_id. It starts with organization.'),
 		'ONBOARDING_VAULTWARDEN_KEY' => array('Vaultwarden organization key', 'secret', 'client_secret from the same place. It can invite and revoke members of the organization; it cannot read passwords.'),
 	),
 	'Free classes' => array(
@@ -393,6 +393,12 @@ if ($action == 'vaulthelper' || $action == 'vaultcollections' || $action == 'vau
 		$helper->forget();
 		setEventMessages('Dolibarr has forgotten the helper. Remove its account from the organization in the vault too.', null);
 	}
+	header('Location: '.$_SERVER['PHP_SELF'].'#vaulthelper');
+	exit;
+}
+if ($action == 'vaultgroups') {
+	$errors = (new OnboardingAccess($db))->syncVaultGroups();
+	setEventMessages($errors ? implode(' ', $errors) : 'The groups are in the vault. Now choose what each one opens there (the main organization, Groups).', null, $errors ? 'errors' : 'mesgs');
 	header('Location: '.$_SERVER['PHP_SELF'].'#vaulthelper');
 	exit;
 }
@@ -699,7 +705,13 @@ if (OnboardingAccess::enabled() && OnboardingProvisionerVaultwarden::base() !== 
 		}
 		print '<br>'.$vaultForm('vaultforget', '<button type="submit" class="button button-cancel smallpaddingimp" onclick="return confirm(\'Stop using the helper? People already in the vault stay in it.\');">Stop using the helper</button>');
 	}
-	print '</td></tr></table>';
+	print '</td></tr>';
+	$vaultGroups = (new OnboardingAccess($db))->vaultGroups();
+	if ($vaultGroups) {
+		print '<tr class="oddeven"><td>Groups in the main vault that people can be given: <b>'.dol_escape_htmltag(implode(', ', $vaultGroups)).'</b>. Which collections a group opens is chosen in the vault (the main organization, Groups). Dolibarr cannot open the passwords in it, so someone presses Confirm there the first time a person is let in.';
+		print $vaultForm('vaultgroups', '<button type="submit" class="button smallpaddingimp">Send the groups to the vault</button>').'</td></tr>';
+	}
+	print '</table>';
 }
 
 print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'">';

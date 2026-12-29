@@ -29,7 +29,7 @@ const seal = (t) => {
   const ct = Buffer.concat([c.update(t), c.final()]);
   return `2.${[iv, ct, crypto.createHmac('sha256', orgKey.subarray(32)).update(iv).update(ct).digest()].map((x) => x.toString('base64')).join('|')}`;
 };
-const reset = () => { state = { keys: [], vault: {}, calls: [], fail: { status: 0, times: 0 }, members: [{ id: HELPER, userId: 'helper', email: 'vaulthelper@example.org', type: 1, status: 0, collections: [], groups: [] }] }; };
+const reset = () => { state = { keys: [], vault: {}, groups: {}, calls: [], fail: { status: 0, times: 0 }, members: [{ id: HELPER, userId: 'helper', email: 'vaulthelper@example.org', type: 1, status: 0, collections: [], groups: [] }] }; };
 reset();
 
 const send = (res, code, obj) => {
@@ -140,6 +140,8 @@ http.createServer(async (req, res) => {
     if (bearer !== 'sandbox-vault-token') return send(res, 401, { message: 'Invalid claim' });
     if (b.overwriteExisting !== false) return send(res, 500, { message: 'this would remove everyone else' });
     for (const m of b.members) state.vault[m.email] = m.deleted ? 'revoked' : 'invited';
+    // Like the real one: a group's members become exactly the list sent.
+    for (const g of b.groups) state.groups[g.externalId] = { name: g.name, members: g.memberExternalIds };
     res.writeHead(200);
     return res.end();
   }

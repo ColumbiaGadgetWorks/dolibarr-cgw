@@ -367,6 +367,10 @@ class OnboardingAccessReconcile
 			foreach ($actions as $i => $a) {
 				$actions[$i]['result'] = $this->act($a);
 			}
+			// Puts right a vault group changed by hand, or by two decisions at the same moment.
+			foreach ($this->ac->syncVaultGroups() as $e) {
+				$drift[] = 'vault group '.$e;
+			}
 		}
 		$report = array('at' => OnboardingService::now(), 'live' => $live ? 1 : 0, 'stopped' => $stopped, 'skipped' => $plan['skipped'], 'actions' => array_slice($actions, 0, 200), 'drift' => array_slice($drift, 0, 200));
 		$before = self::report();
