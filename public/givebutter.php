@@ -76,4 +76,5 @@ $event = is_array($in) && isset($in['event']) ? (string) $in['event'] : '';
 $result = $svc->givebutter()->handleEvent($event, is_array($in) && isset($in['data']) ? $in['data'] : null);
 dol_syslog('Onboarding: Givebutter '.$event.' => '.$result);
 $svc->givebutter()->noteWebhook($event.': '.$result);
+$svc->givebutter()->tellWebsite($event, is_array($in) && isset($in['data']) ? $in['data'] : null);
 echo json_encode(array('ok' => true, 'result' => $result));

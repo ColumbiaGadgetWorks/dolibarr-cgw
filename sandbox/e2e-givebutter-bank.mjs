@@ -40,7 +40,7 @@ const step = (name) => console.log(`\n== ${name}`);
 const pay = async (body) => (await fetch(`${MOCK}/control/pay`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
 const stamp = Date.now();
 const REF = `GB${String(stamp).slice(-8)}`;
-const kept = Object.fromEntries(['ONBOARDING_GB_BANK_ACCOUNT', 'ONBOARDING_TRAINING_CAMPAIGN_CODE', 'ONBOARDING_TAB_CAMPAIGN_CODE'].map((k) => [k, getConst(k)]));
+const kept = Object.fromEntries(['ONBOARDING_WEBSITE_URL', 'ONBOARDING_GB_BANK_ACCOUNT', 'ONBOARDING_TRAINING_CAMPAIGN_CODE', 'ONBOARDING_TAB_CAMPAIGN_CODE'].map((k) => [k, getConst(k)]));
 const entries = () => json('gbbank', 'entries', REF);
 const entry = (id) => entries().find((e) => e.id === Number(id));
 // Database ids come back as text; null stays null (no fee line).
@@ -95,6 +95,22 @@ try {
     assert.equal(entry(r.fk_bank).amount, amount);
     assert.equal(entry(r.fk_bank_fee).amount, fee);
   }
+
+  step('a payment is passed on to the website by its id; a website that refuses changes nothing here');
+  const giftsHeard = async (body) => (await (await fetch(`${MOCK}/control/gifts`, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})).json()).calls;
+  setConst('ONBOARDING_WEBSITE_URL', 'http://givebutter:8090');
+  await giftsHeard({ fail: false });
+  const told = await pay({ email: `gbb-told-${stamp}@example.test`, amount: 12.34, fee: 0.66, campaign: 'DONATE', frequency: 'once' });
+  const calls = await giftsHeard();
+  assert.deepEqual(calls.map((c) => Object.keys(c).sort()), [['id', 'key']], 'only the id is sent');
+  assert.equal(calls[0].id, told.transaction.id);
+  assert.equal(calls[0].key, process.env.ONBOARDING_API_KEY || 'sandbox-key-sandbox-key-sandbox-key');
+  await giftsHeard({ fail: true });
+  const refused = await pay({ email: `gbb-told2-${stamp}@example.test`, amount: 12.35, fee: 0.66, campaign: 'DONATE', frequency: 'once' });
+  assert.match(refused.delivery.status, /^200 .*bank: entered/);
+  assert.equal((await giftsHeard()).length, 1);
+  await giftsHeard({ fail: false });
+  setConst('ONBOARDING_WEBSITE_URL', kept.ONBOARDING_WEBSITE_URL);
 
   step('the same payments seen again by webhook and by the hourly sync are not entered twice');
   const count = entries().length;
