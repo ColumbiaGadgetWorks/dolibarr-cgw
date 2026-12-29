@@ -265,6 +265,9 @@ try {
   g = (await sv()).groups;
   assert.deepEqual([g['dolibarr-finance'].members, g['dolibarr-admin'].members], [[`dolibarr-m${eve}`], [`dolibarr-m${will}`]], 'only Finance is taken away');
   assert.equal((await sv()).vault[email], 'invited', 'they stay in the main vault');
+  // Eve never had the vault, so the nightly check (e2e-access-requests.mjs) would warn them.
+  assert.equal(ac('revoke', eve, finance, 'remove', 'admin').ok, true);
+  assert.deepEqual((await sv()).groups['dolibarr-finance'].members, []);
   console.log('\nAll access automation checks passed.');
 } finally {
   for (const id of mine) ac('save', JSON.stringify({ ...ac('services').find((s) => Number(s.rowid) === Number(id)), active: 0 }), id);
