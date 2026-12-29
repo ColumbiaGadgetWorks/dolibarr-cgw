@@ -41,7 +41,7 @@ class OnboardingAccess
 	const REFUSED_GROUPS = array('cgw-admin', 'cgw-board');
 	/** invited: the person had no account and was sent an invitation that gives the access when they sign up. */
 	const GRANT_STATUSES = array('active', 'invited', 'warned', 'paused', 'revoked', 'error');
-	const LOG_ACTIONS = array('request', 'approve', 'reject', 'cancel', 'grant', 'invite', 'warn', 'pause', 'resume', 'revoke', 'drift', 'error', 'service');
+	const LOG_ACTIONS = array('request', 'approve', 'reject', 'cancel', 'grant', 'invite', 'warn', 'pause', 'resume', 'revoke', 'drift', 'error', 'service', 'confirm');
 
 	/** @var DoliDB */
 	public $db;

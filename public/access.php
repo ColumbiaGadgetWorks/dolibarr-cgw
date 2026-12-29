@@ -106,6 +106,36 @@ $hidden = function ($fields) {
 };
 $self = dol_escape_htmltag($_SERVER['PHP_SELF']);
 
+// ---------------------------------------------------------------- "I've confirmed them", from the daily vault reminder
+if (GETPOSTISSET('v')) {
+	$id = (int) GETPOST('v', 'int');
+	$email = OnboardingService::cleanEmail(GETPOST('e', 'alphanohtml'));
+	$key = GETPOST('k', 'alphanohtml');
+	dol_include_once('/onboarding/class/security.class.php');
+	if (!$ar->checkConfirmedLink($id, $email, $key) || !in_array($email, (new OnboardingSecurity($db, $ar->svc))->owners(), true)) {
+		onboarding_access_page('Link not valid', '<p>This link is not valid (any more).</p>', 403);
+	}
+	$m = $ar->pu->memberById($id);
+	if (!$m) {
+		onboarding_access_page('Member not found', '<p>This member card no longer exists.</p>', 404);
+	}
+	$who = dol_escape_htmltag(trim($m->firstname.' '.$m->lastname).' ('.$m->email.')');
+	$again = '';
+	if ($post) {
+		$check = $ar->checkFormToken('v:'.$id.':'.$email, GETPOST('t', 'alphanohtml'));
+		if ($check == 'ok' && $ar->vaultConfirmed($id, $email)) {
+			onboarding_access_back($ar->confirmedLink($id, $email), array('res' => 'done'));
+		}
+		$again = $check == 'ok' ? 'It could not be saved. Please try again.' : ($check == 'fast' ? 'Please press the button again.' : 'Please use the button on this page.');
+	}
+	if (!$ar->vaultWaiting($id)) {
+		onboarding_access_page('Done', '<p class="ok">'.$who.' is marked as confirmed. No more reminders about them.</p>');
+	}
+	onboarding_access_page('Confirmed in the vault?', '<p>'.$who.'</p><p>First press Confirm for them on '.'<a href="'.dol_escape_htmltag(OnboardingAccessRequest::vaultMembersUrl()).'" target="_blank" rel="noopener">the vault\'s Members page</a>. If it says Invited, they have not accepted yet: leave this for later.</p>'
+		.($again !== '' ? '<p class="err">'.dol_escape_htmltag($again).'</p>' : '')
+		.'<form method="post" action="'.$self.'">'.$hidden(array('v' => $id, 'e' => $email, 'k' => $key, 't' => $ar->formToken('v:'.$id.':'.$email))).'<button type="submit">I\'ve confirmed them</button></form>');
+}
+
 // ---------------------------------------------------------------- an approver's link
 if (GETPOSTISSET('r')) {
 	$id = (int) GETPOST('r', 'int');
@@ -152,7 +182,7 @@ if (GETPOSTISSET('r')) {
 	if ($said !== '' && isset($says[$said])) {
 		$ok = in_array($said, array('approved', 'done', 'rejected', 'already'), true);
 		$extra = $said == 'approved' && $row->status == 'failed' ? ' Giving it did not work yet; the administrators were alerted.' : ($said == 'approved' ? rtrim(' '.$ar->leftToDo($row)) : '');
-		onboarding_access_page($ok ? 'Done' : 'Not allowed', '<p class="'.($ok ? 'ok' : 'err').'">'.dol_escape_htmltag($says[$said].$extra).'</p>'.$facts, $ok ? 200 : 403);
+		onboarding_access_page($ok ? 'Done' : 'Not allowed', '<p class="'.($ok ? 'ok' : 'err').'">'.OnboardingAccessRequest::linked($says[$said].$extra).'</p>'.$facts, $ok ? 200 : 403);
 	}
 	if ($row->status != 'pending') {
 		onboarding_access_page('Already decided', '<p>'.dol_escape_htmltag($row->ref).' is already '.dol_escape_htmltag($row->status).'. Nothing changed.</p>'.$facts);

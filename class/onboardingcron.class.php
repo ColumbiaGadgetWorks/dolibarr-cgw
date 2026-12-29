@@ -124,6 +124,15 @@ class OnboardingCron
 			$svc->alert('cron-access', 'The nightly access check failed', 'The access step of "Onboarding: payment reminders, lapses and cleanup" stopped with: '.$e->getMessage()."\n\nNobody is being warned, paused or resumed until it runs cleanly.");
 			return 1;
 		}
+		// People given the password vault whom someone must still confirm there: every day until done.
+		try {
+			$this->output .= '; '.(new OnboardingAccessRequest($this->db, $svc))->remindVault();
+			$svc->alertClear('cron-vault', 'The password vault reminder runs cleanly again.');
+		} catch (Throwable $e) {
+			$this->error = $e->getMessage();
+			$svc->alert('cron-vault', 'The password vault reminder failed', 'Nobody is being reminded to press Confirm in the password vault: '.$e->getMessage());
+			return 1;
+		}
 		// Free classes: put back calendar events someone changed by hand.
 		dol_include_once('/onboarding/class/freeclass.class.php');
 		try {

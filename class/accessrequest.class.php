@@ -682,9 +682,129 @@ class OnboardingAccessRequest
 		return true;
 	}
 
+	// ---------------------------------------------------------------- Confirm in the vault
+
 	/**
-	 * What is left for an administrator once a request is approved: Dolibarr cannot confirm
-	 * someone new to the main vault, because it does not hold the key to it.
+	 * The people who may still need Confirm pressed in the main vault: given something in it,
+	 * and nobody has said yet that they are confirmed there. Dolibarr cannot see that for
+	 * itself, and cannot do it, because it does not hold the key to that organization.
+	 * Once per person: leaving a group or being paused does not undo it.
+	 *
+	 * @param int $memberId Only this member card, 0 for everyone
+	 * @param string[] $statuses Grants that count
+	 * @return int[] Member cards
+	 */
+	public function vaultWaiting($memberId = 0, $statuses = array('active', 'warned'))
+	{
+		global $conf;
+		$done = array();
+		$res = $this->db->query("SELECT DISTINCT fk_adherent FROM ".$this->db->prefix()."onboarding_access_log WHERE entity = ".((int) $conf->entity)." AND action = 'confirm'");
+		if (!$res) {
+			throw new Exception('Who is confirmed in the vault could not be read.');
+		}
+		while ($o = $this->db->fetch_object($res)) {
+			$done[(int) $o->fk_adherent] = true;
+		}
+		$out = array();
+		foreach ($this->ac->grants($memberId ? array('fk_adherent' => (int) $memberId) : array()) as $g) {
+			if (in_array($g->status, $statuses, true) && self::inMainVault((string) $g->target) && empty($done[(int) $g->fk_adherent])) {
+				$out[(int) $g->fk_adherent] = (int) $g->fk_adherent;
+			}
+		}
+		return array_values($out);
+	}
+
+	/**
+	 * @param string $key Target key
+	 * @return bool Whether it lets someone into the main vault (the helper confirms by itself in its own)
+	 */
+	private static function inMainVault($key)
+	{
+		return strpos($key, 'vaultgroup:') === 0 || (strpos($key, 'vaultwarden:') === 0 && !OnboardingVaultHelper::exists());
+	}
+
+	/**
+	 * @return string The main vault's Members page, where Confirm is
+	 */
+	public static function vaultMembersUrl()
+	{
+		$org = preg_replace('/^organization\./', '', getDolGlobalString('ONBOARDING_VAULTWARDEN_CLIENT_ID'));
+		return rtrim(trim(getDolGlobalString('ONBOARDING_VAULTWARDEN_URL')), '/').(preg_match('/^[A-Za-z0-9-]+$/', $org) ? '/#/organizations/'.$org.'/members' : '');
+	}
+
+	/**
+	 * @param int $memberId Member card
+	 * @param string $email Who says so
+	 * @return string Link to say they are confirmed in the vault, which ends the reminders
+	 */
+	public function confirmedLink($memberId, $email)
+	{
+		$email = OnboardingService::cleanEmail($email);
+		return self::page().'?v='.((int) $memberId).'&e='.rawurlencode($email).'&k='.$this->sign('v:'.((int) $memberId).':'.$email);
+	}
+
+	/**
+	 * @param int $memberId Member card
+	 * @param string $email From the link
+	 * @param string $key From the link
+	 * @return bool
+	 */
+	public function checkConfirmedLink($memberId, $email, $key)
+	{
+		return hash_equals($this->sign('v:'.((int) $memberId).':'.OnboardingService::cleanEmail($email)), (string) $key);
+	}
+
+	/**
+	 * Note that someone pressed Confirm for a member in the vault.
+	 *
+	 * @param int $memberId Member card
+	 * @param string $actor Who says so
+	 * @return bool
+	 */
+	public function vaultConfirmed($memberId, $actor)
+	{
+		return !$this->vaultWaiting($memberId) || $this->ac->log('confirm', array('fk_adherent' => (int) $memberId), $actor, 'confirmed in the password vault; no more reminders') > 0;
+	}
+
+	/**
+	 * Every day, until each is marked done: ask the security owners to press Confirm.
+	 *
+	 * @return string Summary
+	 */
+	public function remindVault()
+	{
+		if (!OnboardingAccess::enabled()) {
+			return 'vault confirms: off';
+		}
+		$people = array();
+		foreach ($this->vaultWaiting() as $mid) {
+			$m = $this->pu->memberById($mid);
+			if ($m) {
+				$people[$mid] = trim($m->firstname.' '.$m->lastname).' ('.$m->email.')';
+			}
+		}
+		if (!$people) {
+			return 'vault confirms: none waiting';
+		}
+		dol_include_once('/onboarding/class/security.class.php');
+		$sent = 0;
+		foreach ((new OnboardingSecurity($this->db, $this->svc))->owners() as $email) {
+			$body = "Dolibarr gave these people the password vault. They cannot see any passwords until someone presses Confirm for them there.\n\n"
+				."Open the vault's Members page:\n".self::vaultMembersUrl()."\n\n"
+				."- Needs confirmation: open the menu at the end of their row and press Confirm.\n"
+				."- Invited: they have not accepted the invitation yet. Nothing to do today.\n"
+				."- No label: they are confirmed already.\n\n"
+				."Then mark them done here. You get this email every day until you do:\n";
+			foreach ($people as $mid => $who) {
+				$body .= "\n".$who."\n".$this->confirmedLink($mid, $email)."\n";
+			}
+			$sent += $this->svc->mail($email, 'Password vault: '.(count($people) == 1 ? reset($people).' may need' : count($people).' people may need').' Confirm', $body) ? 1 : 0;
+		}
+		return 'vault confirms: '.count($people).' waiting, '.$sent.' emailed';
+	}
+
+	/**
+	 * What is left for an administrator once a request is approved.
 	 *
 	 * @param object $row Request
 	 * @return string '' when nothing is
@@ -692,15 +812,23 @@ class OnboardingAccessRequest
 	public function leftToDo($row)
 	{
 		$s = $this->ac->service((int) $row->fk_service);
-		if (!$s || $row->status != 'granted' || !in_array('vaultgroup', array_column(OnboardingAccess::targetsOf($s), 'type'), true)) {
+		$vault = false;
+		foreach ($s ? OnboardingAccess::targetsOf($s) : array() as $t) {
+			$vault = $vault || self::inMainVault(OnboardingAccess::targetKey($t));
+		}
+		if (!$vault || $row->status != 'granted' || !$this->vaultWaiting((int) $row->fk_adherent, array('active', 'warned', 'invited'))) {
 			return '';
 		}
-		foreach ($this->ac->grants(array('fk_adherent' => (int) $row->fk_adherent)) as $g) {
-			if (strpos((string) $g->target, 'vaultgroup:') === 0 && (int) $g->fk_service !== (int) $row->fk_service && $g->status != 'error') {
-				return '';
-			}
-		}
-		return 'If they are new to the main vault, one step is left: when they accept its invitation the vault emails the organization\'s billing address, and someone then presses Confirm for them there (Members). Never again after that.';
+		return 'One step is left: once they accept the vault\'s invitation, press Confirm for them here: '.self::vaultMembersUrl().' (only this first time; you are emailed every day until it is marked done).';
+	}
+
+	/**
+	 * @param string $text Plain text
+	 * @return string HTML, with its web addresses as links
+	 */
+	public static function linked($text)
+	{
+		return preg_replace('~https?://[^\s<>"]+~', '<a href="$0" target="_blank" rel="noopener">$0</a>', dol_escape_htmltag($text));
 	}
 
 	/**
