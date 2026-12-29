@@ -1,6 +1,7 @@
 -- Access requests: every step, append-only (rows are never changed or deleted).
 -- action: request, approve, reject, grant, warn, pause, resume, revoke, drift,
--- error, or service (a catalogue change). actor: a Dolibarr login, an email,
+-- error, service (a catalogue change), or confirm (an administrator says they pressed
+-- Confirm for the member in the password vault). actor: a Dolibarr login, an email,
 -- discord:<id> or cron.
 CREATE TABLE llx_onboarding_access_log(
 	rowid integer AUTO_INCREMENT PRIMARY KEY NOT NULL,

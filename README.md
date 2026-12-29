@@ -1380,6 +1380,9 @@ approved by itself. Dolibarr puts the member in that group of the main organizat
 key, which cannot read passwords, so it never holds the key to that organization. That leaves
 one step by hand: the first time someone is let into the main organization, a person presses
 Confirm for them in the vault (it emails the organization's billing address when they accept).
+The approver gets a link to the vault's Members page, and the daily job emails the security owner
+until the person is marked done with the link in that email. Dolibarr cannot see for itself who has
+accepted: the organization's API key lists nobody. It is asked once per person.
 Every later grant and removal needs nothing more. Set up once:
 
 1. Add the services, for example with `["membership", "service:vaultwarden"]` as Requires, so only
@@ -1449,6 +1452,13 @@ token for votes) with the day it was put in and a **Rotate by** date. Saving a n
 (rotate by a year later); the date can be changed there, and an empty date means no reminder.
 From 14 days before the date the daily job emails the security owner, once a week, until a new
 key is saved. Keys put in before 0.39 show "not noted" until replaced or given a date.
+
+### Updating to 0.51
+
+Approving someone for the main password vault now shows a link to its Members page, where someone
+presses Confirm for them. The security owner is emailed every day until they open the link in that
+email and press **I've confirmed them**. The first night this includes everyone already given the
+vault: mark them done once.
 
 ### Updating to 0.50
 

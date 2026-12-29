@@ -1167,7 +1167,7 @@ if ($job == 'daily') {
 			$out = $ar->catalogue((int) $argv[3]);
 		}
 		echo json_encode($out)."\n";
-	} elseif (in_array($what, array('nightly', 'plan', 'import', 'retry', 'settle', 'confirmvault', 'report', 'datefin'), true)) {
+	} elseif (in_array($what, array('nightly', 'plan', 'import', 'retry', 'settle', 'confirmvault', 'remindvault', 'report', 'datefin'), true)) {
 		// Phases 5 and 6: nightly [DAYS] [force] | plan [DAYS] | import [go] | retry | settle | report | datefin MEMBER DAYS
 		// DAYS moves the clock forward, as the daily job would see it then.
 		dol_include_once('/onboarding/class/accessreconcile.class.php');
@@ -1192,6 +1192,8 @@ if ($job == 'daily') {
 			$out = $rec->settle();
 		} elseif ($what == 'confirmvault') {
 			$out = $rec->confirmVault();
+		} elseif ($what == 'remindvault') {
+			$out = $rec->ar->remindVault();
 		} else {
 			$out = OnboardingAccessReconcile::report();
 		}

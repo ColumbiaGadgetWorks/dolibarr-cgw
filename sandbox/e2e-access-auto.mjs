@@ -39,6 +39,19 @@ async function mailText(addr, re) {
   }
   throw new Error(`no mail to ${addr} matching ${re}`);
 }
+/** The vault reminder a step sends to an address, '' if none. */
+async function mailsAfter(box, run) {
+  const re = /Password vault: .* Confirm/;
+  const before = (await mails(box, re)).length;
+  const sent = !/none waiting/.test(run());
+  for (let i = 0; sent && i < 20; i++) {
+    const m = await mails(box, re);
+    if (m.length > before) return (await (await fetch(`${MAIL}/api/v1/message/${m[0].ID}`)).json()).Text;
+    await sleep(250);
+  }
+  assert.ok(!sent, 'a reminder was sent');
+  return '';
+}
 const decode = (s) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'");
 const local = (u) => DOLI + u.replace(/^https?:\/\/[^/]+/, '');
 async function req(path, form) {
@@ -252,10 +265,25 @@ try {
     assert.match(done.location, /res=approved/);
     return (await req(done.location)).text;
   };
-  assert.match(await ask(will, finance), /presses Confirm/, 'the approver is told about the one step left');
+  konst('ONBOARDING_SECURITY_EMAIL', boss);
+  assert.ok(!(await mailsAfter(boss, () => ac('remindvault'))).includes(email), 'the helper confirms in its own vault: no reminder');
+  assert.match(await ask(will, finance), /press Confirm for them here: <a href="http:\/\/services:9100\/#\/organizations\/sandbox\/members"/, 'the approver gets a link for the one step left');
   assert.deepEqual((await sv()).groups, { 'dolibarr-finance': { name: 'Finance', members: [`dolibarr-m${will}`] } }, 'Finance only, not Admin');
   assert.match(await mailText(email, /approved/), /Finance passwords: if the vault emails you/);
-  assert.ok(!/presses Confirm/.test(await ask(will, admin)), 'not said again');
+  step('the daily reminder to press Confirm, until it is marked done');
+  let nag = await mailsAfter(boss, () => ac('remindvault'));
+  assert.ok(nag.includes(email) && nag.includes('/#/organizations/sandbox/members'), 'names them, with the vault link');
+  assert.ok((await mailsAfter(boss, () => ac('remindvault'))).includes(email), 'again the next day');
+  const doneLink = nag.match(new RegExp(`\\S+access\\.php\\?v=${will}&\\S+`))[0];
+  assert.equal((await req(doneLink.replace(`v=${will}`, `v=${eve}`))).status, 403, 'only for that person');
+  page = await req(doneLink);
+  assert.match(page.text, /I've confirmed them/);
+  assert.ok((await mailsAfter(boss, () => ac('remindvault'))).includes(email), 'opening the link alone changes nothing');
+  await sleep(2100);
+  done = await req(PAGE, formWith(page.text, 'name="t"'));
+  assert.match((await req(done.location)).text, /marked as confirmed/);
+  assert.ok(!(await mailsAfter(boss, () => ac('remindvault'))).includes(email), 'then never again');
+  assert.ok(!/press Confirm/.test(await ask(will, admin)), 'not said again');
   assert.equal(ac('grant', eve, finance).ok, true);
   let g = (await sv()).groups;
   assert.deepEqual(g['dolibarr-finance'].members, [`dolibarr-m${will}`, `dolibarr-m${eve}`], 'the one before stays in');
