@@ -33,7 +33,9 @@ if (GETPOST('action', 'aZ09') == 'sendlink' && $user->hasRight('onboarding', 'ap
 }
 if (GETPOST('action', 'aZ09') == 'discard' && $user->hasRight('onboarding', 'applicant', 'write')) {
 	$target = $svc->fetch((int) GETPOST('id', 'int'));
-	if ($svc->signup()->canDiscard($target)) {
+	if ($target && $svc->signup()->hasBookings($target)) {
+		setEventMessages('That person booked a training, so their record and signed waiver were kept.', null, 'errors');
+	} elseif ($svc->signup()->canDiscard($target)) {
 		$svc->signup()->discard($target);
 		setEventMessages('Signup for '.$target->email.' deleted', null);
 	} else {

@@ -137,7 +137,7 @@ assert.ok(minutesUntil(slots[0].start) > 48 * 60);
 const [s1, s2, s3, s4, s5] = slots;
 
 step('a new person becomes a non-member and must sign the waiver first');
-const nina = `nina-${ts}@example.test`;
+const nina = `nina-${ts}@email.example.test`; // "email" is also a column name: lookups must not touch it
 assert.equal((await api('trainee', { email: nina })).kind, 'new');
 assert.equal((await api('book', { email: nina, tool, slot: s1.slot, start: s1.start })).status, 400, 'nobody new can book');
 tick('unsubscribe', nina); // opted out before: ticking the box is a fresh request
@@ -164,6 +164,14 @@ const signed = await api('sign', { token, doc: 'waiver', name: 'Nina Newcomer', 
 assert.equal(signed.ok, true);
 assert.deepEqual(signed.needs, []);
 assert.equal(sql(`SELECT waiver_version FROM llx_onboarding_applicant WHERE email = '${nina}'`), d0.waiver.version, 'the version signed is recorded');
+
+step('the daily cleanup keeps the signed waiver of someone who only came for a training');
+// Someone who was a contact already has no draft member card, which is what the cleanup looks for.
+const card = sql(`SELECT fk_adherent FROM llx_onboarding_applicant WHERE email = '${nina}'`);
+sql(`UPDATE llx_onboarding_applicant SET fk_adherent = NULL WHERE email = '${nina}'`);
+console.log(tick('daily', '31'));
+assert.equal(sql(`SELECT COUNT(*) FROM llx_onboarding_applicant WHERE email = '${nina}' AND waiver_signed_at IS NOT NULL`), '1', 'the waiver record is still there');
+sql(`UPDATE llx_onboarding_applicant SET fk_adherent = ${card} WHERE email = '${nina}'`);
 
 step('booking holds the seat at the full price');
 const b1 = await api('book', { email: nina, tool, slot: s1.slot, start: s1.start, ip: '203.0.113.7' });
@@ -322,7 +330,7 @@ assert.equal(JSON.parse(bk('answer', b1.ref, 'trained', String(end1 + 11))).ok, 
 step('lookup: masked email and name, then the tools; the same answer for nobody');
 const look = await api('lookup', { email: nina });
 assert.equal(look.found, true);
-assert.equal(look.email, `n******${ts % 10}@example.test`);
+assert.equal(look.email, `n******${ts % 10}@email.example.test`);
 assert.equal(look.name, 'N*** N***');
 assert.deepEqual(look.trainings.map((t) => t.tool), [toolName]);
 const nobody = await api('lookup', { email: `nobody-${ts}@example.test` });

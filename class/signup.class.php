@@ -373,16 +373,33 @@ class OnboardingSignup
 	}
 
 	/**
+	 * @param object $app Applicant row
+	 * @return bool They booked a training or class, so their signed waiver must be kept
+	 */
+	public function hasBookings($app)
+	{
+		$res = $this->db->query("SELECT COUNT(*) AS n FROM ".$this->db->prefix()."onboarding_booking WHERE fk_applicant = ".((int) $app->rowid));
+		$obj = $res ? $this->db->fetch_object($res) : null;
+		// When the question cannot be answered, keep the record.
+		return !$obj || (int) $obj->n > 0;
+	}
+
+	/**
 	 * Delete a signup that never became a membership: the applicant row, its
 	 * signed documents and ID photo, its contact, and the draft member made when
 	 * the paperwork was done. A contact on the email updates list is kept, and so
-	 * is any member record that is more than an unpaid draft.
+	 * is any member record that is more than an unpaid draft. Someone who booked a
+	 * training keeps everything, signed waiver included, and is only no longer joining.
 	 *
 	 * @param object $app Applicant row
 	 * @return void
 	 */
 	public function discard($app)
 	{
+		if ($this->hasBookings($app)) {
+			$this->svc->save($app->rowid, array('training_only' => 1));
+			return;
+		}
 		$actor = $this->svc->actor();
 		if ($app->fk_adherent > 0) {
 			$adh = new Adherent($this->db);
@@ -428,7 +445,8 @@ class OnboardingSignup
 	}
 
 	/**
-	 * Delete abandoned signups and expired ID photos.
+	 * Delete abandoned signups and expired ID photos. People who only came for a
+	 * training, or who booked one, are not abandoned signups: their waiver stays.
 	 *
 	 * @return string Summary
 	 */
@@ -443,7 +461,7 @@ class OnboardingSignup
 
 		$days = (int) getDolGlobalString('ONBOARDING_DRAFT_DAYS', '30');
 		if ($days > 0) {
-			$res = $this->db->query("SELECT rowid FROM ".$this->db->prefix()."onboarding_applicant WHERE entity = ".((int) $conf->entity)." AND stage <> 'complete' AND payment_state = 'none' AND (fk_adherent IS NULL OR fk_adherent = 0) AND datec < '".$this->db->idate($now - $days * 86400)."'");
+			$res = $this->db->query("SELECT rowid FROM ".$this->db->prefix()."onboarding_applicant WHERE entity = ".((int) $conf->entity)." AND stage <> 'complete' AND training_only = 0 AND rowid NOT IN (SELECT fk_applicant FROM ".$this->db->prefix()."onboarding_booking WHERE fk_applicant IS NOT NULL) AND payment_state = 'none' AND (fk_adherent IS NULL OR fk_adherent = 0) AND datec < '".$this->db->idate($now - $days * 86400)."'");
 			$ids = array();
 			while ($res && ($obj = $this->db->fetch_object($res))) {
 				$ids[] = (int) $obj->rowid;
