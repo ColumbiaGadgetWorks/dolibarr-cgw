@@ -210,8 +210,9 @@ Trainings happen on open night, Thursdays at 18:00 (settings **Training night** 
    current member trained on the tool, unless nobody is trained on it yet. Weekly times
    from before 0.42 still count, and their bookings keep their date.
 2. **Request.** On the website the trainee picks the tool and a Thursday, at least a day
-   ahead (**Requests close**), and pays: members from their **member tab** (at once; a tab
-   that is short says so, with the top-up link), on **Venmo** (the note must carry the
+   ahead (**Requests close**), and pays: members from their **member tab** (at once, on a
+   browser set up for it with an emailed code, see Member tab; a tab that is short says so,
+   with the top-up link), on **Venmo** (the note must carry the
    request number, TR-0123; the place is held for **Seat held for a Venmo payment**) or on
    **Givebutter**. Members pay half. The tool's **Youngest trainee** applies. They are told
    the request is being reviewed for availability.
@@ -506,6 +507,8 @@ the member's balance, and a **Buy** button. Nothing is installed on the phone.
   a year and Dolibarr keeps only its SHA-256. A code works for 15 minutes and 5 tries, and a
   member is sent at most 5 an hour. The answer is the same for an email that is on no member
   card. `/balance` lists the phones set up, and each can be forgotten there.
+  Paying for a training from the tab asks for the same code, once per browser: the booking page
+  is on another hostname, so it keeps its own cookie and shows as its own line in that list.
 - **Money.** The module's own ledger, like the zone budgets: a balance is the sum of the
   member's entries. Every active member starts with **$5** (setup page, Member tab, Starting
   credit), new members as soon as they are active. Members add money on the Givebutter

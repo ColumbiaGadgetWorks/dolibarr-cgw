@@ -729,7 +729,7 @@ class OnboardingBooking
 	 * member tab (at once), on Givebutter or on Venmo (the seat is held until the
 	 * payment arrives).
 	 *
-	 * @param array<string,mixed> $in email, tool (ref), start (ISO 8601), pay (givebutter, venmo, tab), ip
+	 * @param array<string,mixed> $in email, tool (ref), start (ISO 8601), pay (givebutter, venmo, tab), tab_token (the browser's member tab cookie, for pay = tab), ip
 	 * @return array<string,mixed>
 	 */
 	public function bookRequest($in)
@@ -779,6 +779,11 @@ class OnboardingBooking
 				return array('ok' => false, 'error' => 'tab_member', 'http' => 409);
 			}
 			$tab = $this->tab();
+			// Before anything about the tab is said: the email was only typed. The browser
+			// must be one the member set up with a code sent to that address.
+			if (!$tab->knows(isset($in['tab_token']) ? (string) $in['tab_token'] : '', (int) $p['member']->rowid)) {
+				return array('ok' => false, 'error' => 'device', 'http' => 403);
+			}
 			$balance = $tab->balance((int) $p['member']->rowid);
 			if ($balance < $price) {
 				return array('ok' => false, 'error' => 'tab_short', 'balance' => $balance, 'amount' => $price, 'http' => 409);
