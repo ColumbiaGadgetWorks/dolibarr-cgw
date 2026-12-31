@@ -47,6 +47,21 @@ async function lastText(addr, includes) {
   assert.ok(m, `no email to ${addr} with "${includes}": ${JSON.stringify(await subjects(addr))}`);
   return (await (await fetch(`${MAIL}/api/v1/message/${m.ID}`)).json()).Text;
 }
+// Set a browser up for the member tab, as the website does: a code by email, then its token.
+async function browser(addr) {
+  const before = (await subjects(addr)).filter((s) => s.startsWith('Member tab code: ')).length;
+  const { ticket } = await api('tabcode', { email: addr });
+  for (let i = 0; i < 40; i++) {
+    const codes = (await subjects(addr)).filter((s) => s.startsWith('Member tab code: '));
+    if (codes.length > before) {
+      const v = await api('tabverify', { ticket, code: codes[0].slice('Member tab code: '.length), label: 'Test browser' });
+      assert.equal(v.ok, true, JSON.stringify(v));
+      return v.token;
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`no code mailed to ${addr}`);
+}
 const local = (link) => link.replace(/^https?:\/\/[^/]+\/training\/link\//, `${DOLI}/custom/onboarding/public/booking.php`).replace(/^https?:\/\/[^/]+/, DOLI);
 const page = async (link) => (await fetch(local(link))).text();
 async function press(link, fields) {
@@ -161,14 +176,24 @@ const D = far[3];
 
 step('a member pays from their tab: too little first, then enough');
 await ready(mo, 'Mo', 'Member');
-let r = await api('book', { email: mo, tool: saw, slot: 0, start: A.start, pay: 'tab' });
+// Typing Mo's email is not enough: no browser, a made-up token or another member's browser.
+const quinnTab = await browser(quinn);
+for (const tab_token of [undefined, '', 'f'.repeat(64), quinnTab]) {
+  const no = await api('book', { email: mo, tool: saw, slot: 0, start: A.start, pay: 'tab', tab_token });
+  assert.equal(no.error, 'device', JSON.stringify(no));
+  assert.equal(no.status, 403);
+  assert.ok(!('balance' in no), 'says nothing about the tab');
+}
+const moTab = await browser(mo);
+let r = await api('book', { email: mo, tool: saw, slot: 0, start: A.start, pay: 'tab', tab_token: moTab });
 assert.equal(r.error, 'tab_short', JSON.stringify(r));
 assert.equal(r.amount, 10);
+const moStart = r.balance; // the starting credit, given at the latest when a browser is set up
 tick('tab', 'adjust', String(moId), '15', 'Top-up for the test');
-r = await api('book', { email: mo, tool: saw, slot: 0, start: A.start, pay: 'tab' });
+r = await api('book', { email: mo, tool: saw, slot: 0, start: A.start, pay: 'tab', tab_token: moTab });
 assert.equal(r.ok, true, JSON.stringify(r));
 assert.equal(r.paid, true);
-assert.equal(r.balance, 5);
+assert.equal(r.balance, moStart + 5);
 const moRef = r.ref;
 let b = show(moRef);
 assert.equal(b.status, 'paid');
@@ -269,13 +294,14 @@ assert.equal(show(moRef).trainer_email, bea);
 
 step('a member cancels a tab-paid request: the fee goes straight back on the tab');
 await ready(quinn, 'Quinn', 'Member');
+const quinnStart = Number(tick('tab', 'balance', String(quinnId)));
 tick('tab', 'adjust', String(quinnId), '10', 'Top-up for the test');
-r = await api('book', { email: quinn, tool: saw, slot: 0, start: D.start, pay: 'tab' });
+r = await api('book', { email: quinn, tool: saw, slot: 0, start: D.start, pay: 'tab', tab_token: quinnTab });
 assert.equal(r.ok, true, JSON.stringify(r));
-assert.equal(Number(tick('tab', 'balance', String(quinnId))), 0);
+assert.equal(Number(tick('tab', 'balance', String(quinnId))), quinnStart);
 assert.match(await press(bk('link', r.ref, 'trainee'), { do: 'refund' }), /back on your member tab/);
 assert.equal(show(r.ref).status, 'refunded');
-assert.equal(Number(tick('tab', 'balance', String(quinnId))), 10);
+assert.equal(Number(tick('tab', 'balance', String(quinnId))), quinnStart + 10);
 assert.ok(await heard(quinn, 'Refunded to your tab'));
 
 step('too young for the saw');

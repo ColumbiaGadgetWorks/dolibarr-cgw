@@ -382,7 +382,7 @@ class OnboardingTab
 			$this->svc->mail(
 				(string) $m->email,
 				'Member tab code: '.$code,
-				"Hi ".$m->firstname.",\n\nYour code to set up the member tab on your phone is:\n\n".$code."\n\nType it on the page that asked for it. It works for ".self::CODE_MINUTES." minutes.\n\nIf you did not ask for this, ignore this email: nobody can use your tab without the code.\n\n".$org
+				"Hi ".$m->firstname.",\n\nYour code to use your member tab on this phone or computer is:\n\n".$code."\n\nType it on the page that asked for it. It works for ".self::CODE_MINUTES." minutes.\n\nIf you did not ask for this, ignore this email: nobody can use your tab without the code.\n\n".$org
 			);
 		}
 		return $out;
@@ -443,6 +443,20 @@ class OnboardingTab
 		}
 		$this->grantWelcome((int) $m->rowid);
 		return array('ok' => true, 'token' => $token, 'firstname' => (string) $m->firstname);
+	}
+
+	/**
+	 * Is this browser set up for this member's tab? Asked before a training is
+	 * charged to it, since anyone can type any email on the booking page.
+	 *
+	 * @param string $token From the browser's cookie
+	 * @param int $memberId Whose tab would be charged
+	 * @return bool
+	 */
+	public function knows($token, $memberId)
+	{
+		$d = $this->device($token);
+		return $d && (int) $memberId > 0 && (int) $d->fk_adherent === (int) $memberId;
 	}
 
 	/**
