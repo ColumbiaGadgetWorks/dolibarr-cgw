@@ -518,7 +518,9 @@ class OnboardingBooking
 		$p = $this->db->prefix();
 		$sql = "SELECT b.*, t.ref AS tool_ref, t.label AS tool, t.zone, t.wiki_url, t.trainer_share, a.firstname AS trainer_first, a.lastname AS trainer_last, a.email AS trainer_email";
 		$sql .= " FROM ".$p."onboarding_booking AS b LEFT JOIN ".$p."onboarding_tool AS t ON t.rowid = b.fk_tool LEFT JOIN ".$p."adherent AS a ON a.rowid = b.fk_trainer";
-		$sql .= " WHERE b.entity = ".((int) $conf->entity)." AND (".preg_replace('/\b(status|session_start|fk_class|fk_trainer|fk_tool|email|rowid|answer|hold_until|paid_at|ref|fk_adherent|gb_transaction_id|datec|source)\b/', 'b.$1', $where).") ORDER BY ".$order;
+		// Column names get the b. prefix; quoted values are skipped, or an address such
+		// as ann@email.com would be changed too.
+		$sql .= " WHERE b.entity = ".((int) $conf->entity)." AND (".preg_replace('/\'(?:[^\'\\\\]|\\\\.|\'\')*\'(*SKIP)(*FAIL)|\b(status|session_start|fk_class|fk_trainer|fk_tool|email|rowid|answer|hold_until|paid_at|ref|fk_adherent|gb_transaction_id|datec|source)\b/s', 'b.$1', $where).") ORDER BY ".$order;
 		$res = $this->db->query($sql);
 		$out = array();
 		while ($res && ($o = $this->db->fetch_object($res))) {
